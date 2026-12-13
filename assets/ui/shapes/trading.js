@@ -137,7 +137,7 @@
   SHAPE_STYLE_PANELS.long = renderLongShortStyle;
   SHAPE_STYLE_PANELS.short = renderLongShortStyle;
   SHAPE_INPUT_PANELS.barspattern = (ctx, s) => {
-    ctx.addCheckRow("Mirrored", !!s.mirrored, (v) => { s.mirrored = v; });
+    ctx.addCheckRow(tr("mirroredLabel"), !!s.mirrored, (v) => { s.mirrored = v; });
   };
   SHAPE_INPUT_PANELS.ghostfeed = (ctx, s) => {
     const mk = (val, min, max, onCh) => {
@@ -154,15 +154,15 @@
       };
       return inp;
     };
-    ctx.addRow("Avg Height (px)", (ctrl) => {
+    ctx.addRow(tr("avgHeightPxLabel"), (ctrl) => {
       ctrl.appendChild(mk(s.ghostAvgHeight ?? 14, 2, 100, (v) => { s.ghostAvgHeight = v; }));
     });
-    ctx.addRow("Variance (%)", (ctrl) => {
+    ctx.addRow(tr("variancePctLabel"), (ctrl) => {
       ctrl.appendChild(mk(s.ghostVariance ?? 50, 0, 100, (v) => { s.ghostVariance = v; }));
     });
   };
   function renderVolumeProfileStyle(ctx, s) {
-    ctx.addRow("Width (% of box)", (ctrl) => {
+    ctx.addRow(tr("widthBoxPctLabel"), (ctrl) => {
       const inp = document.createElement("input");
       inp.type = "number";
       inp.min = "5";
@@ -176,28 +176,28 @@
       };
       ctrl.appendChild(inp);
     });
-    ctx.addRow("Placement", (ctrl) => {
+    ctx.addRow(tr("placementLabel"), (ctrl) => {
       ctx.addCustomSelect(
         ctrl,
-        [{ value: "left", label: "Left" }, { value: "right", label: "Right" }],
+        [{ value: "left", label: tr("alignLeft") }, { value: "right", label: tr("alignRight") }],
         s.vpPlacement || (s.tool === "anchoredvp" ? "right" : "left"),
         (v) => { s.vpPlacement = v; },
         "flex:1;"
       );
     });
-    ctx.addRow("Up Volume", (ctrl) => {
+    ctx.addRow(tr("upVolumeLabel"), (ctrl) => {
       ctx.addColorInput(ctrl, s.vpUpColor || "#26c6da", s.vpOpacity ?? 0.65, (c, op) => {
         s.vpUpColor = c;
         s.vpOpacity = op;
       });
     });
-    ctx.addRow("Down Volume", (ctrl) => {
+    ctx.addRow(tr("downVolumeLabel"), (ctrl) => {
       ctx.addColorInput(ctrl, s.vpDownColor || "#ec407a", s.vpOpacity ?? 0.65, (c, op) => {
         s.vpDownColor = c;
         s.vpOpacity = op;
       });
     });
-    ctx.addRow("POC", (ctrl) => {
+    ctx.addRow(tr("pocLabel"), (ctrl) => {
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.className = "tvd-checkbox";
@@ -207,12 +207,12 @@
       ctx.addColorInput(ctrl, s.vpPocColor || "#000000", undefined, (c) => { s.vpPocColor = c; });
       addLineWidthPicker(ctrl, s.vpPocWidth || 2, (w) => { s.vpPocWidth = w; });
     });
-    ctx.addCheckRow("VAH / VAL (70% VA)", !!s.vpShowVa, (v) => { s.vpShowVa = v; });
+    ctx.addCheckRow(tr("vahValLabel"), !!s.vpShowVa, (v) => { s.vpShowVa = v; });
     ctx.addBackgroundRow();
   }
 
   SHAPE_INPUT_PANELS.anchoredvwap = (ctx, s) => {
-    ctx.addRow("Source", (ctrl) => {
+    ctx.addRow(tr("sourceLabel"), (ctrl) => {
       ctx.addCustomSelect(
         ctrl,
         [
@@ -226,8 +226,8 @@
         "flex:1;"
       );
     });
-    ctx.addCheckRow("Show StDev Bands", s.vwapShowBands !== false, (v) => { s.vwapShowBands = v; });
-    ctx.addRow("Bands Multiplier", (ctrl) => {
+    ctx.addCheckRow(tr("showStDevBandsLabel"), s.vwapShowBands !== false, (v) => { s.vwapShowBands = v; });
+    ctx.addRow(tr("bandsMultLabel"), (ctrl) => {
       const inp = document.createElement("input");
       inp.type = "number";
       inp.step = "0.5";
@@ -245,7 +245,7 @@
   };
   SHAPE_STYLE_PANELS.anchoredvwap = (ctx, s) => {
     ctx.addBorderOrLineRow(false);
-    ctx.addRow("Band Color", (ctrl) => {
+    ctx.addRow(tr("bandColorLabel"), (ctrl) => {
       ctx.addColorInput(ctrl, s.vwapBandColor || "#4caf50", s.fillOpacity ?? 0.08, (c, op) => {
         s.vwapBandColor = c;
         s.fillOpacity = op;
@@ -254,7 +254,7 @@
   };
   SHAPE_STYLE_PANELS.forecast = (ctx, s) => {
     ctx.addBorderOrLineRow(false);
-    ctx.addCheckRow("Show Info Badges", s.showStats !== false, (v) => { s.showStats = v; });
+    ctx.addCheckRow(tr("showInfoBadgesLabel"), s.showStats !== false, (v) => { s.showStats = v; });
   };
   SHAPE_STYLE_PANELS.sector = renderRangePanel;
   SHAPE_STYLE_PANELS.frvp = renderVolumeProfileStyle;

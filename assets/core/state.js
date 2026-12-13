@@ -51,7 +51,7 @@
     lineOpacity: 1.0,
     lineStyle: "solid",
     lineWidth: 2,
-    rrRatio: 2.0,
+    rrRatio: 1.0,
     fontSize: 14,
     textColor: "#d1d4dc",
     boldText: false,

@@ -139,15 +139,15 @@
       };
       return inp;
     };
-    ctx.addRow("Upper Deviation", (ctrl) => {
+    ctx.addRow(tr("upperDevLabel"), (ctrl) => {
       ctrl.appendChild(mkNum(s.regUpperDev ?? 2, (v) => { s.regUpperDev = v; }));
     });
-    ctx.addRow("Lower Deviation", (ctrl) => {
+    ctx.addRow(tr("lowerDevLabel"), (ctrl) => {
       ctrl.appendChild(mkNum(s.regLowerDev ?? -2, (v) => { s.regLowerDev = v; }));
     });
-    ctx.addCheckRow("Use Upper Deviation", s.regUseUpper !== false, (v) => { s.regUseUpper = v; });
-    ctx.addCheckRow("Use Lower Deviation", s.regUseLower !== false, (v) => { s.regUseLower = v; });
-    ctx.addRow("Source", (ctrl) => {
+    ctx.addCheckRow(tr("useUpperDevLabel"), s.regUseUpper !== false, (v) => { s.regUseUpper = v; });
+    ctx.addCheckRow(tr("useLowerDevLabel"), s.regUseLower !== false, (v) => { s.regUseLower = v; });
+    ctx.addRow(tr("sourceLabel"), (ctrl) => {
       ctx.addCustomSelect(
         ctrl,
         [
@@ -167,7 +167,7 @@
   }
 
   function renderRegressionStyle(ctx, s) {
-    ctx.addRow("Base", (ctrl) => {
+    ctx.addRow(tr("baseLabel"), (ctrl) => {
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.className = "tvd-checkbox";
@@ -176,7 +176,7 @@
       ctrl.appendChild(cb);
       ctx.addColorInput(ctrl, s.regBaseColor || "#f23645", undefined, (c) => { s.regBaseColor = c; });
     });
-    ctx.addRow("Up", (ctrl) => {
+    ctx.addRow(tr("upLabel"), (ctrl) => {
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.className = "tvd-checkbox";
@@ -185,7 +185,7 @@
       ctrl.appendChild(cb);
       ctx.addColorInput(ctrl, s.regUpColor || "#2962ff", undefined, (c) => { s.regUpColor = c; });
     });
-    ctx.addRow("Down", (ctrl) => {
+    ctx.addRow(tr("downLabel"), (ctrl) => {
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.className = "tvd-checkbox";
@@ -194,7 +194,7 @@
       ctrl.appendChild(cb);
       ctx.addColorInput(ctrl, s.regDownColor || "#2962ff", undefined, (c) => { s.regDownColor = c; });
     });
-    ctx.addCheckRow("Extend lines", !!s.extendRight, (v) => { s.extendRight = v; });
+    ctx.addCheckRow(tr("extendLinesLabel"), !!s.extendRight, (v) => { s.extendRight = v; });
     ctx.addCheckRow("Pearson's R", s.regShowPearson !== false, (v) => { s.regShowPearson = v; });
   }
 

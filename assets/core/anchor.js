@@ -67,15 +67,24 @@
     return { clamped: false, idx, t0, firstIdx, lastIdx, firstT, lastT, sec };
   }
 
-  function timeToX(tv, t) {
+  function timeToX(tv, t, subBar = false) {
     const info = clampTimeToBarIndex(tv, t);
     if (!info) return null;
     const spacing = tv.ts.barSpacing();
     if (info.clamped) {
-      if (info.firstT !== null && t < info.firstT) {
-        return tv.ts.indexToCoordinate(info.firstIdx) + ((t - info.firstT) / info.sec - 0.5) * spacing;
+      if (subBar) {
+        if (info.firstT !== null && t < info.firstT) {
+          return tv.ts.indexToCoordinate(info.firstIdx) + ((t - info.firstT) / info.sec - 0.5) * spacing;
+        }
+        return tv.ts.indexToCoordinate(info.lastIdx) + ((t - info.lastT) / info.sec - 0.5) * spacing;
       }
-      return tv.ts.indexToCoordinate(info.lastIdx) + ((t - info.lastT) / info.sec - 0.5) * spacing;
+      if (info.firstT !== null && t < info.firstT) {
+        return tv.ts.indexToCoordinate(info.firstIdx) - Math.ceil((info.firstT - t) / info.sec) * spacing;
+      }
+      return tv.ts.indexToCoordinate(info.lastIdx) + Math.floor((t - info.lastT) / info.sec) * spacing;
+    }
+    if (!subBar) {
+      return tv.ts.indexToCoordinate(info.idx);
     }
     const t1 = info.idx < info.lastIdx ? timeAtIndex(tv, info.idx + 1) : (info.t0 !== null ? info.t0 + info.sec : null);
     let frac = 0.5;
@@ -143,10 +152,11 @@
     return { time: xToTime(tv, sx), price: tv.ps.coordinateToPrice(sy, tv.fv) };
   }
 
-  function toScreenPt(pt) {
+  function toScreenPt(pt, opts) {
     const tv = frameTv || tvChart();
+    const subBar = Boolean(opts && typeof opts === "object" && opts.subBar);
     if (tv && pt.time != null && pt.price != null) {
-      const x = timeToX(tv, pt.time);
+      const x = timeToX(tv, pt.time, subBar);
       const y = tv.ps.priceToCoordinate(pt.price, tv.fv);
       if (Number.isFinite(x) && Number.isFinite(y)) {
         const p = { x, y };
@@ -155,6 +165,11 @@
       }
     }
     return lastScreenCache.get(pt) || { x: -99999, y: -99999 };
+  }
+
+  function toShapeScreenPts(shape) {
+    const subBar = Boolean(shape && (shape.tool === "brush" || shape.tool === "highlighter"));
+    return subBar ? shape.pts.map((pt) => toScreenPt(pt, { subBar: true })) : shape.pts.map(toScreenPt);
   }
 
   function magnetPoint(sx, sy) {

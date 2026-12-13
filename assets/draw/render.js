@@ -233,7 +233,7 @@
     const x = Math.min(a.x, b.x);
     const w = Math.max(Math.abs(b.x - a.x), 2);
     const riskPx = Math.max(Math.abs(b.y - a.y), 1);
-    const rr = shape.rrRatio || 2;
+    const rr = shape.rrRatio || 1;
     const tpPx = riskPx * rr;
     const tpY = isLong ? a.y - tpPx : a.y;
     const slY = isLong ? a.y : a.y - riskPx;
@@ -320,18 +320,15 @@
   }
 
   function drawSelectionHandles(shape, pts, a, b, isSelected) {
-    const isMob = Boolean(window.__TV_DRAW_MOBILE__);
-    const rMain = isSelected ? (isMob ? 7 : 4.5) : (isMob ? 5.5 : 3.5);
-    const szEdge = isSelected ? (isMob ? 12 : 8) : (isMob ? 9 : 6);
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
     ctx.fillStyle = "#131722";
     ctx.strokeStyle = isSelected ? "#2962ff" : "#787b86";
-    ctx.lineWidth = isMob ? 2 : 1.6;
+    ctx.lineWidth = 1.6;
     if (shape.tool === "table" && shape._tableHandles) {
       for (const h of shape._tableHandles) {
         ctx.beginPath();
-        ctx.arc(h.x, h.y, rMain, 0, Math.PI * 2);
+        ctx.arc(h.x, h.y, isSelected ? 4.5 : 3.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -341,9 +338,10 @@
       for (const h of getBoxHandleDefs(shape)) {
         ctx.beginPath();
         if (h.kind === "edge") {
-          ctx.roundRect(h.x - szEdge / 2, h.y - szEdge / 2, szEdge, szEdge, 2);
+          const sz = isSelected ? 8 : 6;
+          ctx.roundRect(h.x - sz / 2, h.y - sz / 2, sz, sz, 2);
         } else {
-          ctx.arc(h.x, h.y, rMain, 0, Math.PI * 2);
+          ctx.arc(h.x, h.y, isSelected ? 4.5 : 3.5, 0, Math.PI * 2);
         }
         ctx.fill();
         ctx.stroke();
@@ -354,14 +352,15 @@
       const { p2a, p2b, m1, m2 } = getChannelGeometry(shape, a, b, pts[2]);
       for (const p of [a, b, p2a, p2b]) {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, rMain, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, isSelected ? 4.5 : 3.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
       if (shape.tool === "channel" || shape.tool === "fibchannel") {
+        const sz = isSelected ? 8 : 6;
         for (const m of [m1, m2]) {
           ctx.beginPath();
-          ctx.roundRect(m.x - szEdge / 2, m.y - szEdge / 2, szEdge, szEdge, 2);
+          ctx.roundRect(m.x - sz / 2, m.y - sz / 2, sz, sz, 2);
           ctx.fill();
           ctx.stroke();
         }
@@ -392,26 +391,34 @@
       const x = Math.min(a.x, b.x);
       const w = Math.max(Math.abs(b.x - a.x), 2);
       const riskPx = Math.max(Math.abs(b.y - a.y), 1);
-      const tpPx = riskPx * (shape.rrRatio || 2);
+      const tpPx = riskPx * (shape.rrRatio || 1);
       const isLong = shape.tool === "long";
       const tpY = isLong ? a.y - tpPx : a.y + tpPx;
       const slY = isLong ? a.y + riskPx : a.y - riskPx;
-      handlePts.length = 0;
-      handlePts.push({ x: a.x, y: a.y });
-      handlePts.push({ x: a.x, y: slY });
-      handlePts.push({ x: a.x, y: tpY });
-      handlePts.push({ x: x + w, y: a.y });
+      const r = isSelected ? 4.5 : 3.5;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      const sq = isSelected ? 4.5 : 3.5;
+      for (const hp of [{ x: a.x, y: slY }, { x: a.x, y: tpY }, { x: x + w, y: a.y }]) {
+        ctx.beginPath();
+        ctx.roundRect(hp.x - sq, hp.y - sq, sq * 2, sq * 2, 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      return;
     }
     for (const p of handlePts) {
       ctx.beginPath();
-      ctx.arc(p.x, p.y, rMain, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, isSelected ? 4.5 : 3.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
   }
 
   function drawShape(shape, isSelected, isHovered) {
-    const pts = shape.pts.map(toScreenPt);
+    const pts = toShapeScreenPts(shape);
     if (!pts.length) return;
     shape._hitRects = null;
     shape._textEditRect = null;

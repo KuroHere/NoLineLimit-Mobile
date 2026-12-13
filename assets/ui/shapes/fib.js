@@ -234,7 +234,7 @@
   }
   SHAPE_STYLE_PANELS.fibspiral = (ctx, s) => {
     ctx.addBorderOrLineRow(false);
-    ctx.addCheckRow("Counterclockwise", !!s.counterclockwise, (v) => { s.counterclockwise = v; });
+    ctx.addCheckRow(tr("counterclockwiseLabel"), !!s.counterclockwise, (v) => { s.counterclockwise = v; });
   };
   for (const t of ["gannbox", "gannfixed", "gannsquare", "gannfan"]) {
     SHAPE_STYLE_PANELS[t] = renderGannBoxPanel;

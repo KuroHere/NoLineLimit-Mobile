@@ -1,10 +1,12 @@
   const styleEl = document.createElement("style");
   styleEl.id = "tv-draw-styles";
   styleEl.textContent = `
-    :root {
-      --tvd-bg-bar: rgba(26, 28, 34, 0.86);
-      --tvd-bg-popover: rgba(28, 30, 36, 0.9);
-      --tvd-bg-modal: rgba(28, 30, 36, 0.88);
+    :root,
+    :root[data-tvd-theme="dark"],
+    :root.theme-light[data-tvd-theme="dark"] {
+      --tvd-bg-bar: rgba(26, 28, 34, 0.82);
+      --tvd-bg-popover: rgba(28, 30, 36, 0.88);
+      --tvd-bg-modal: rgba(28, 30, 36, 0.86);
       --tvd-bg-sidebar: rgba(18, 20, 24, 0.55);
       --tvd-bg-input: #25272d;
       --tvd-bg-seg: #252525;
@@ -37,10 +39,11 @@
       --tvd-shadow-popover: 0 14px 38px rgba(0, 0, 0, 0.68);
       --tvd-shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.72);
     }
-    :root.theme-light {
-      --tvd-bg-bar: rgba(255, 255, 255, 0.9);
-      --tvd-bg-popover: rgba(255, 255, 255, 0.96);
-      --tvd-bg-modal: rgba(255, 255, 255, 0.96);
+    :root.theme-light,
+    :root[data-tvd-theme="light"] {
+      --tvd-bg-bar: rgba(255, 255, 255, 0.84);
+      --tvd-bg-popover: rgba(255, 255, 255, 0.90);
+      --tvd-bg-modal: rgba(255, 255, 255, 0.88);
       --tvd-bg-sidebar: rgba(248, 249, 253, 0.9);
       --tvd-bg-input: #f8f9fd;
       --tvd-bg-seg: #f0f3fa;
@@ -722,7 +725,8 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-weight: 600;
     }
-    html.tvd-mobile #tv-draw-tooltip {
+    html.tvd-mobile #tv-draw-tooltip,
+    html.tvd-mobile #tv-draw-propbar {
       display: none !important;
     }
     html.tvd-mobile .tvd-bar {
@@ -847,25 +851,62 @@
         padding: 14px 16px;
         font-size: 14px;
       }
+      .tvd-modal-backdrop {
+        align-items: flex-start !important;
+        padding: 16px 8px 124px 8px !important;
+      }
+      .tvd-modal,
+      .tvd-modal-wide {
+        max-height: calc(100vh - 144px) !important;
+        width: 100% !important;
+        max-width: 100% !important;
+      }
+      .tvd-tabs {
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .tvd-tabs::-webkit-scrollbar {
+        display: none;
+      }
+      .tvd-tab {
+        flex-shrink: 0;
+        white-space: nowrap;
+      }
       .tvd-row {
         flex-wrap: wrap;
         gap: 8px;
         min-height: 40px;
       }
       .tvd-row-label {
-        flex: 1 1 130px;
-        min-width: 120px;
+        flex: 1 1 115px;
+        min-width: 100px;
         font-size: 14px;
+      }
+      .tvd-row-ctrl {
+        flex: 1 1 180px;
+        flex-wrap: wrap;
+        gap: 6px;
+        max-width: 100%;
+      }
+      .tvd-input {
+        min-width: 80px;
+        flex: 1 1 80px;
       }
       .tvd-input,
       .tvd-icon-select,
       .tvd-seg-btn {
         height: 38px;
-        font-size: 15px;
+        font-size: 14px;
+      }
+      .tvd-icon-select,
+      .tvd-seg-btn {
+        flex-shrink: 0;
       }
       .tvd-swatch-btn {
-        width: 40px;
+        width: 38px;
+        min-width: 38px;
         height: 38px;
+        flex-shrink: 0;
       }
       .tvd-checkbox {
         width: 20px;
@@ -874,8 +915,8 @@
       .tvd-btn-sec,
       .tvd-btn-pri {
         min-height: 40px;
-        padding: 8px 16px;
-        font-size: 14px;
+        padding: 8px 14px;
+        font-size: 13.5px;
       }
       .tvd-help {
         width: 22px;

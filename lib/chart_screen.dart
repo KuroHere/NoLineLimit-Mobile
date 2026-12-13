@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'overlay_bridge.dart';
+import 'ui/tv_icons.dart';
 
 class ChartScreen extends StatefulWidget {
   const ChartScreen({super.key});
@@ -29,13 +30,16 @@ class _ChartScreenState extends State<ChartScreen> {
   bool _isLoading = true;
   bool _isInjected = false;
   bool _barCollapsed = false;
+  bool _isDarkTheme = true;
+
+  TvPalette get _palette => _isDarkTheme ? TvPalette.dark : TvPalette.light;
 
   @override
   void initState() {
     super.initState();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFF131722))
+      ..setBackgroundColor(TvPalette.dark.bgBase)
       ..addJavaScriptChannel(
         'NoLineLimitSave',
         onMessageReceived: (msg) async {
@@ -88,6 +92,32 @@ class _ChartScreenState extends State<ChartScreen> {
     }
   }
 
+  Future<void> _syncWebTheme() async {
+    final themeVal = _isDarkTheme ? 'dark' : 'light';
+    try {
+      await _controller.runJavaScript(
+        'document.documentElement.setAttribute("data-tvd-theme", "$themeVal");',
+      );
+    } catch (_) {}
+  }
+
+  void _toggleTheme() {
+    HapticFeedback.lightImpact();
+    setState(() => _isDarkTheme = !_isDarkTheme);
+    final p = _palette;
+    SystemChrome.setSystemUIOverlayStyle(
+      SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness:
+            p.isDark ? Brightness.light : Brightness.dark,
+        systemNavigationBarColor: p.bgBase,
+        systemNavigationBarIconBrightness:
+            p.isDark ? Brightness.light : Brightness.dark,
+      ),
+    );
+    _syncWebTheme();
+  }
+
   Future<void> _injectIfNeeded({bool force = false}) async {
     try {
       if (!force) {
@@ -96,12 +126,14 @@ class _ChartScreenState extends State<ChartScreen> {
         );
         if (exists == true || exists == 'true') {
           if (mounted) setState(() => _isInjected = true);
+          await _syncWebTheme();
           return;
         }
       }
       final seedJson = await _storage.loadSeedJson();
       final script = await _loader.buildBootstrapScript(seedJson);
       await _controller.runJavaScript(script);
+      await _syncWebTheme();
       if (mounted) setState(() => _isInjected = true);
       _appendLog('Overlay injected');
     } catch (e) {
@@ -110,6 +142,7 @@ class _ChartScreenState extends State<ChartScreen> {
   }
 
   Future<void> _callOverlay(String jsCall) async {
+    HapticFeedback.selectionClick();
     try {
       await _controller.runJavaScript(
         'if (window.__TV_DRAW_PRO__) { $jsCall }',
@@ -163,148 +196,79 @@ class _ChartScreenState extends State<ChartScreen> {
       SnackBar(
         content: Text(message),
         duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
   void _openToolSheet() {
+    HapticFeedback.lightImpact();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF1E222D),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) => _ToolPickerSheet(
+        palette: _palette,
         activeToolId: _overlayState.tool,
         favorites: _overlayState.favorites,
+        drawingCount: _overlayState.count,
         isVi: _overlayState.language == 'vi',
         onSelect: (toolId) {
           Navigator.pop(ctx);
-          _callOverlay('window.__TV_DRAW_PRO__.selectTool(${jsonEncode(toolId)});');
+          _callOverlay(
+            'window.__TV_DRAW_PRO__.selectTool(${jsonEncode(toolId)});',
+          );
         },
         onToggleFavorite: (toolId) {
-          _callOverlay('window.__TV_DRAW_PRO__.toggleFavorite(${jsonEncode(toolId)});');
+          _callOverlay(
+            'window.__TV_DRAW_PRO__.toggleFavorite(${jsonEncode(toolId)});',
+          );
         },
       ),
     );
   }
 
   void _openMoreSheet() {
+    HapticFeedback.lightImpact();
     final isVi = _overlayState.language == 'vi';
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF1E222D),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 8),
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF434651),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 6),
-              ListTile(
-                leading: Icon(
-                  _overlayState.replayActive
-                      ? Icons.stop_circle_outlined
-                      : Icons.fast_rewind_outlined,
-                  color: _overlayState.replayActive
-                      ? const Color(0xFF5B9CF6)
-                      : null,
-                ),
-                title: Text(
-                  _overlayState.replayActive
-                      ? (isVi ? 'Thoát Replay' : 'Exit Bar Replay')
-                      : (isVi ? 'Phát lại nến (Replay)' : 'Bar Replay'),
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _callOverlay('window.__TV_DRAW_PRO__.toggleReplay();');
-                },
-              ),
-              ListTile(
-                leading: Icon(
-                  _overlayState.drawingsHidden
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                ),
-                title: Text(
-                  _overlayState.drawingsHidden
-                      ? (isVi ? 'Hiện nét vẽ' : 'Show Drawings')
-                      : (isVi ? 'Ẩn nét vẽ' : 'Hide Drawings'),
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _callOverlay('window.__TV_DRAW_PRO__.toggleHideAll();');
-                },
-              ),
-              ListTile(
-                leading: Icon(
-                  _overlayState.lockAll ? Icons.lock_open : Icons.lock_outline,
-                ),
-                title: Text(
-                  _overlayState.lockAll
-                      ? (isVi ? 'Mở khóa tất cả' : 'Unlock All Drawings')
-                      : (isVi ? 'Khóa tất cả nét vẽ' : 'Lock All Drawings'),
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _callOverlay('window.__TV_DRAW_PRO__.toggleLockAll();');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.tune),
-                title: Text(isVi ? 'Cài đặt Overlay' : 'Overlay Settings'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _callOverlay('window.__TV_DRAW_PRO__.openSettings();');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.copy_all_outlined),
-                title: Text(
-                  isVi ? 'Xuất nét vẽ (Copy JSON)' : 'Export Drawings (Copy JSON)',
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _exportDrawings();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.paste_outlined),
-                title: Text(
-                  isVi ? 'Nhập nét vẽ (Paste JSON)' : 'Import Drawings (Paste JSON)',
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _importDrawings();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.refresh),
-                title: Text(
-                  isVi ? 'Tải lại biểu đồ & Inject lại' : 'Reload Chart & Re-inject',
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _controller.reload();
-                },
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _MoreActionsSheet(
+        palette: _palette,
+        state: _overlayState,
+        isVi: isVi,
+        onToggleTheme: () {
+          Navigator.pop(ctx);
+          _toggleTheme();
+        },
+        onReplay: () {
+          Navigator.pop(ctx);
+          _callOverlay('window.__TV_DRAW_PRO__.toggleReplay();');
+        },
+        onToggleHide: () {
+          Navigator.pop(ctx);
+          _callOverlay('window.__TV_DRAW_PRO__.toggleHideAll();');
+        },
+        onToggleLock: () {
+          Navigator.pop(ctx);
+          _callOverlay('window.__TV_DRAW_PRO__.toggleLockAll();');
+        },
+        onSettings: () {
+          Navigator.pop(ctx);
+          _callOverlay('window.__TV_DRAW_PRO__.openSettings();');
+        },
+        onExport: () {
+          Navigator.pop(ctx);
+          _exportDrawings();
+        },
+        onImport: () {
+          Navigator.pop(ctx);
+          _importDrawings();
+        },
+        onReload: () {
+          Navigator.pop(ctx);
+          _controller.reload();
+        },
       ),
     );
   }
@@ -318,6 +282,7 @@ class _ChartScreenState extends State<ChartScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = _palette;
     final activeTool = _findTool(_overlayState.tool);
     final isLandscape =
         MediaQuery.of(context).orientation == Orientation.landscape;
@@ -327,207 +292,896 @@ class _ChartScreenState extends State<ChartScreen> {
         (_overlayState.isDrafting || _overlayState.selectedId != null);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF131722),
+      backgroundColor: palette.bgBase,
       body: SafeArea(
         child: Stack(
           children: [
-            WebViewWidget(controller: _controller),
+            Positioned.fill(
+              child: WebViewWidget(controller: _controller),
+            ),
             if (_isLoading)
-              const Positioned(
+              Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
                 child: LinearProgressIndicator(
-                  minHeight: 2,
-                  color: Color(0xFF2962FF),
+                  minHeight: 2.5,
+                  color: palette.accent,
                   backgroundColor: Colors.transparent,
                 ),
               ),
-            if (showContextBar)
+            if (!isLandscape) ...[
+              // Floating Context Pill above bottom dock
               Positioned(
-                left: 10,
-                right: 10,
-                bottom: 10,
-                child: Center(
-                  child: _overlayState.isDrafting
-                      ? _DraftContextPill(
-                          toolLabel: activeTool.label,
-                          isPathDraft: _overlayState.isPathDraft,
-                          isVi: isVi,
-                          onFinish: () => _callOverlay(
-                            'window.__TV_DRAW_PRO__.finishDraft();',
+                left: 12,
+                right: 12,
+                bottom: _barCollapsed
+                    ? 72
+                    : (_overlayState.nativeTvMode ? 76 : 122),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: showContextBar
+                      ? Center(
+                          key: ValueKey(
+                            _overlayState.isDrafting
+                                ? 'draft_${activeTool.id}'
+                                : 'sel_${_overlayState.selectedId}',
                           ),
-                          onCancel: () => _callOverlay(
-                            'window.__TV_DRAW_PRO__.cancelDraft();',
-                          ),
+                          child: _overlayState.isDrafting
+                              ? _DraftContextPill(
+                                  palette: palette,
+                                  tool: activeTool,
+                                  isPathDraft: _overlayState.isPathDraft,
+                                  isVi: isVi,
+                                  onFinish: () => _callOverlay(
+                                    'window.__TV_DRAW_PRO__.finishDraft();',
+                                  ),
+                                  onCancel: () => _callOverlay(
+                                    'window.__TV_DRAW_PRO__.cancelDraft();',
+                                  ),
+                                )
+                              : _SelectionContextPill(
+                                  palette: palette,
+                                  locked: _overlayState.selectedLocked,
+                                  isVi: isVi,
+                                  onSettings: () => _callOverlay(
+                                    'window.__TV_DRAW_PRO__.openSettings();',
+                                  ),
+                                  onClone: () => _callOverlay(
+                                    'window.__TV_DRAW_PRO__.cloneSelected();',
+                                  ),
+                                  onToggleLock: () => _callOverlay(
+                                    'window.__TV_DRAW_PRO__.toggleSelectedLock();',
+                                  ),
+                                  onDelete: () => _callOverlay(
+                                    'window.__TV_DRAW_PRO__.deleteSelected();',
+                                  ),
+                                  onDeselect: () => _callOverlay(
+                                    'window.__TV_DRAW_PRO__.clearSelection();',
+                                  ),
+                                ),
                         )
-                      : _SelectionContextPill(
-                          locked: _overlayState.selectedLocked,
-                          isVi: isVi,
-                          onSettings: () => _callOverlay(
-                            'window.__TV_DRAW_PRO__.openSettings();',
-                          ),
-                          onClone: () => _callOverlay(
-                            'window.__TV_DRAW_PRO__.cloneSelected();',
-                          ),
-                          onToggleLock: () => _callOverlay(
-                            'window.__TV_DRAW_PRO__.toggleSelectedLock();',
-                          ),
-                          onDelete: () => _callOverlay(
-                            'window.__TV_DRAW_PRO__.deleteSelected();',
-                          ),
-                          onDeselect: () => _callOverlay(
-                            'window.__TV_DRAW_PRO__.clearSelection();',
-                          ),
-                        ),
+                      : const SizedBox.shrink(),
                 ),
               ),
-            if (_barCollapsed)
-              Positioned(
-                right: 12,
-                bottom: 12,
-                child: _CollapsedDockPill(
-                  activeTool: activeTool,
-                  nativeTvMode: _overlayState.nativeTvMode,
-                  onExpand: () => setState(() => _barCollapsed = false),
-                  onCursor: () => _callOverlay(
-                    'window.__TV_DRAW_PRO__.selectTool("cursor");',
+              // Portrait Bottom Dock or Collapsed Pill
+              if (_barCollapsed)
+                Positioned(
+                  right: 12,
+                  bottom: 12,
+                  child: _CollapsedDockPill(
+                    palette: palette,
+                    activeTool: activeTool,
+                    nativeTvMode: _overlayState.nativeTvMode,
+                    onExpand: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _barCollapsed = false);
+                    },
+                    onCursor: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.selectTool("cursor");',
+                    ),
+                  ),
+                )
+              else
+                Positioned(
+                  left: 10,
+                  right: 10,
+                  bottom: 10,
+                  child: _PortraitBottomDock(
+                    palette: palette,
+                    state: _overlayState,
+                    activeTool: activeTool,
+                    isInjected: _isInjected,
+                    isVi: isVi,
+                    findTool: _findTool,
+                    onToggleNativeMode: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.toggleNativeMode();',
+                    ),
+                    onSelectTool: (id) => _callOverlay(
+                      'window.__TV_DRAW_PRO__.selectTool(${jsonEncode(id)});',
+                    ),
+                    onOpenToolPicker: _openToolSheet,
+                    onCycleMagnet: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.cycleMagnet();',
+                    ),
+                    onToggleStay: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.toggleStayMode();',
+                    ),
+                    onUndo: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.undo();',
+                    ),
+                    onRedo: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.redo();',
+                    ),
+                    onOpenMore: _openMoreSheet,
+                    onCollapse: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _barCollapsed = true);
+                    },
                   ),
                 ),
-              ),
+            ] else ...[
+              // Landscape: Floating Context Pill at bottom center
+              if (showContextBar)
+                Positioned(
+                  left: 68,
+                  right: 16,
+                  bottom: 12,
+                  child: Center(
+                    child: _overlayState.isDrafting
+                        ? _DraftContextPill(
+                            palette: palette,
+                            tool: activeTool,
+                            isPathDraft: _overlayState.isPathDraft,
+                            isVi: isVi,
+                            onFinish: () => _callOverlay(
+                              'window.__TV_DRAW_PRO__.finishDraft();',
+                            ),
+                            onCancel: () => _callOverlay(
+                              'window.__TV_DRAW_PRO__.cancelDraft();',
+                            ),
+                          )
+                        : _SelectionContextPill(
+                            palette: palette,
+                            locked: _overlayState.selectedLocked,
+                            isVi: isVi,
+                            onSettings: () => _callOverlay(
+                              'window.__TV_DRAW_PRO__.openSettings();',
+                            ),
+                            onClone: () => _callOverlay(
+                              'window.__TV_DRAW_PRO__.cloneSelected();',
+                            ),
+                            onToggleLock: () => _callOverlay(
+                              'window.__TV_DRAW_PRO__.toggleSelectedLock();',
+                            ),
+                            onDelete: () => _callOverlay(
+                              'window.__TV_DRAW_PRO__.deleteSelected();',
+                            ),
+                            onDeselect: () => _callOverlay(
+                              'window.__TV_DRAW_PRO__.clearSelection();',
+                            ),
+                          ),
+                  ),
+                ),
+              // Landscape Left Rail or Collapsed Pill
+              if (_barCollapsed)
+                Positioned(
+                  left: 12,
+                  bottom: 12,
+                  child: _CollapsedDockPill(
+                    palette: palette,
+                    activeTool: activeTool,
+                    nativeTvMode: _overlayState.nativeTvMode,
+                    onExpand: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _barCollapsed = false);
+                    },
+                    onCursor: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.selectTool("cursor");',
+                    ),
+                  ),
+                )
+              else
+                Positioned(
+                  left: 10,
+                  top: 10,
+                  bottom: 10,
+                  child: _LandscapeLeftRail(
+                    palette: palette,
+                    state: _overlayState,
+                    activeTool: activeTool,
+                    onToggleNativeMode: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.toggleNativeMode();',
+                    ),
+                    onSelectCursor: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.selectTool("cursor");',
+                    ),
+                    onOpenToolPicker: _openToolSheet,
+                    onCycleMagnet: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.cycleMagnet();',
+                    ),
+                    onToggleStay: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.toggleStayMode();',
+                    ),
+                    onUndo: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.undo();',
+                    ),
+                    onRedo: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.redo();',
+                    ),
+                    onOpenMore: _openMoreSheet,
+                    onCollapse: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _barCollapsed = true);
+                    },
+                  ),
+                ),
+            ],
           ],
         ),
       ),
-      bottomNavigationBar: _barCollapsed
-          ? null
-          : Container(
-              decoration: const BoxDecoration(
-                color: Color(0xFF1E222D),
-                border: Border(
-                  top: BorderSide(color: Color(0xFF2A2E39), width: 1),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Portrait Floating Bottom Dock (Frosted Glass)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PortraitBottomDock extends StatelessWidget {
+  const _PortraitBottomDock({
+    required this.palette,
+    required this.state,
+    required this.activeTool,
+    required this.isInjected,
+    required this.isVi,
+    required this.findTool,
+    required this.onToggleNativeMode,
+    required this.onSelectTool,
+    required this.onOpenToolPicker,
+    required this.onCycleMagnet,
+    required this.onToggleStay,
+    required this.onUndo,
+    required this.onRedo,
+    required this.onOpenMore,
+    required this.onCollapse,
+  });
+
+  final TvPalette palette;
+  final OverlayStateSnapshot state;
+  final OverlayToolItem activeTool;
+  final bool isInjected;
+  final bool isVi;
+  final OverlayToolItem Function(String id) findTool;
+  final VoidCallback onToggleNativeMode;
+  final ValueChanged<String> onSelectTool;
+  final VoidCallback onOpenToolPicker;
+  final VoidCallback onCycleMagnet;
+  final VoidCallback onToggleStay;
+  final VoidCallback onUndo;
+  final VoidCallback onRedo;
+  final VoidCallback onOpenMore;
+  final VoidCallback onCollapse;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDrawing = !state.nativeTvMode && state.tool != 'cursor';
+    final isStrongMagnet = state.magnet && state.magnetMode == 'strong';
+
+    return TvGlassBox(
+      palette: palette,
+      borderRadius: BorderRadius.circular(18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!state.nativeTvMode)
+            _FavoritesStrip(
+              palette: palette,
+              activeToolId: state.tool,
+              favorites: state.favorites,
+              findTool: findTool,
+              onSelectTool: onSelectTool,
+              onOpenPicker: onOpenToolPicker,
+            ),
+          SizedBox(
+            height: 52,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _ModePillButton(
+                    palette: palette,
+                    nativeTvMode: state.nativeTvMode,
+                    isVi: isVi,
+                    onTap: onToggleNativeMode,
+                  ),
+                  if (!state.nativeTvMode) ...[
+                    _ToolTriggerButton(
+                      palette: palette,
+                      tool: activeTool,
+                      isActive: isDrawing,
+                      onTap: onOpenToolPicker,
+                    ),
+                    if (isDrawing)
+                      _DockIconButton(
+                        palette: palette,
+                        iconId: 'cursor',
+                        tooltip: isVi ? 'Con trỏ' : 'Cursor',
+                        compact: true,
+                        onTap: () => onSelectTool('cursor'),
+                      ),
+                    _DockIconButton(
+                      palette: palette,
+                      iconId: 'magnet',
+                      tooltip: isVi ? 'Nam châm' : 'Magnet',
+                      compact: true,
+                      active: state.magnet,
+                      activeColor:
+                          isStrongMagnet ? palette.amber : palette.accentLight,
+                      activeBg:
+                          isStrongMagnet ? palette.amberTint : palette.accentTint,
+                      badge: isStrongMagnet ? 'S' : null,
+                      onTap: onCycleMagnet,
+                    ),
+                    _DockIconButton(
+                      palette: palette,
+                      iconId: 'stay',
+                      tooltip: isVi ? 'Giữ chế độ vẽ' : 'Stay in drawing mode',
+                      compact: true,
+                      active: state.stayInDrawingMode,
+                      onTap: onToggleStay,
+                    ),
+                    _DockIconButton(
+                      palette: palette,
+                      iconId: 'undo',
+                      tooltip: isVi ? 'Hoàn tác' : 'Undo',
+                      compact: true,
+                      onTap: onUndo,
+                    ),
+                    _DockIconButton(
+                      palette: palette,
+                      iconId: 'redo',
+                      tooltip: isVi ? 'Làm lại' : 'Redo',
+                      compact: true,
+                      onTap: onRedo,
+                    ),
+                  ] else
+                    const Spacer(),
+                  _DockIconButton(
+                    palette: palette,
+                    iconId: 'more',
+                    tooltip: isVi ? 'Thêm' : 'More',
+                    compact: true,
+                    active: state.replayActive ||
+                        state.drawingsHidden ||
+                        state.lockAll,
+                    onTap: onOpenMore,
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: onCollapse,
+                    child: SizedBox(
+                      width: 32,
+                      height: 38,
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Landscape Left Rail (Frosted Glass)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _LandscapeLeftRail extends StatelessWidget {
+  const _LandscapeLeftRail({
+    required this.palette,
+    required this.state,
+    required this.activeTool,
+    required this.onToggleNativeMode,
+    required this.onSelectCursor,
+    required this.onOpenToolPicker,
+    required this.onCycleMagnet,
+    required this.onToggleStay,
+    required this.onUndo,
+    required this.onRedo,
+    required this.onOpenMore,
+    required this.onCollapse,
+  });
+
+  final TvPalette palette;
+  final OverlayStateSnapshot state;
+  final OverlayToolItem activeTool;
+  final VoidCallback onToggleNativeMode;
+  final VoidCallback onSelectCursor;
+  final VoidCallback onOpenToolPicker;
+  final VoidCallback onCycleMagnet;
+  final VoidCallback onToggleStay;
+  final VoidCallback onUndo;
+  final VoidCallback onRedo;
+  final VoidCallback onOpenMore;
+  final VoidCallback onCollapse;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDrawing = !state.nativeTvMode && state.tool != 'cursor';
+    final isStrongMagnet = state.magnet && state.magnetMode == 'strong';
+
+    return SizedBox(
+      width: 52,
+      child: TvGlassBox(
+        palette: palette,
+        borderRadius: BorderRadius.circular(16),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: onToggleNativeMode,
+                child: Container(
+                  width: 38,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: state.nativeTvMode
+                        ? palette.surfaceElevated
+                        : palette.accentTint,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: state.nativeTvMode
+                          ? palette.border
+                          : palette.accent,
+                    ),
+                  ),
+                  child: Text(
+                    state.nativeTvMode ? 'TV' : 'NL',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: state.nativeTvMode
+                          ? palette.textSecondary
+                          : palette.accentLight,
+                    ),
+                  ),
                 ),
               ),
-              child: SafeArea(
-                top: false,
-                child: Column(
+              const SizedBox(height: 6),
+              if (!state.nativeTvMode) ...[
+                _DockIconButton(
+                  palette: palette,
+                  iconId: activeTool.id,
+                  tooltip: activeTool.label,
+                  active: isDrawing,
+                  onTap: onOpenToolPicker,
+                ),
+                if (isDrawing)
+                  _DockIconButton(
+                    palette: palette,
+                    iconId: 'cursor',
+                    tooltip: 'Cursor',
+                    onTap: onSelectCursor,
+                  ),
+                _DockIconButton(
+                  palette: palette,
+                  iconId: 'magnet',
+                  tooltip: 'Magnet',
+                  active: state.magnet,
+                  activeColor:
+                      isStrongMagnet ? palette.amber : palette.accentLight,
+                  activeBg:
+                      isStrongMagnet ? palette.amberTint : palette.accentTint,
+                  badge: isStrongMagnet ? 'S' : null,
+                  onTap: onCycleMagnet,
+                ),
+                _DockIconButton(
+                  palette: palette,
+                  iconId: 'stay',
+                  tooltip: 'Stay in drawing mode',
+                  active: state.stayInDrawingMode,
+                  onTap: onToggleStay,
+                ),
+                Divider(
+                  height: 12,
+                  indent: 10,
+                  endIndent: 10,
+                  color: palette.borderSubtle,
+                ),
+                _DockIconButton(
+                  palette: palette,
+                  iconId: 'undo',
+                  tooltip: 'Undo',
+                  onTap: onUndo,
+                ),
+                _DockIconButton(
+                  palette: palette,
+                  iconId: 'redo',
+                  tooltip: 'Redo',
+                  onTap: onRedo,
+                ),
+              ],
+              Divider(
+                height: 12,
+                indent: 10,
+                endIndent: 10,
+                color: palette.borderSubtle,
+              ),
+              _DockIconButton(
+                palette: palette,
+                iconId: 'more',
+                tooltip: 'More',
+                active:
+                    state.replayActive || state.drawingsHidden || state.lockAll,
+                onTap: onOpenMore,
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: onCollapse,
+                child: SizedBox(
+                  width: 40,
+                  height: 36,
+                  child: Icon(
+                    Icons.chevron_left_rounded,
+                    size: 20,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Dock Building Blocks
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ModePillButton extends StatelessWidget {
+  const _ModePillButton({
+    required this.palette,
+    required this.nativeTvMode,
+    required this.isVi,
+    required this.onTap,
+  });
+
+  final TvPalette palette;
+  final bool nativeTvMode;
+  final bool isVi;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: nativeTvMode ? palette.surfaceElevated : palette.accentTint,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: nativeTvMode ? palette.border : palette.accent,
+              width: 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TvIcon(
+                nativeTvMode ? 'cursor' : 'logo',
+                size: 18,
+                color:
+                    nativeTvMode ? palette.textSecondary : palette.accentLight,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                nativeTvMode ? 'TV' : (isVi ? 'Vẽ' : 'Draw'),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: nativeTvMode
+                      ? palette.textSecondary
+                      : palette.accentLight,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolTriggerButton extends StatelessWidget {
+  const _ToolTriggerButton({
+    required this.palette,
+    required this.tool,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  final TvPalette palette;
+  final OverlayToolItem tool;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: BoxDecoration(
+            color: isActive ? palette.accentTint : palette.surfaceElevated,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: isActive ? palette.accent : palette.borderSubtle,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TvIcon(
+                tool.id,
+                size: 19,
+                color: isActive ? palette.accentLight : palette.textPrimary,
+                hollowFillColor:
+                    isActive ? palette.accentHollow : palette.surfaceElevated,
+              ),
+              const SizedBox(width: 3),
+              Icon(
+                Icons.keyboard_arrow_up_rounded,
+                size: 16,
+                color: isActive ? palette.accentLight : palette.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DockIconButton extends StatelessWidget {
+  const _DockIconButton({
+    required this.palette,
+    required this.iconId,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+    this.compact = false,
+    this.activeColor,
+    this.activeBg,
+    this.badge,
+  });
+
+  final TvPalette palette;
+  final String iconId;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool active;
+  final bool compact;
+  final Color? activeColor;
+  final Color? activeBg;
+  final String? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final btnSize = compact ? 35.0 : 40.0;
+    final fg = active ? (activeColor ?? palette.accentLight) : palette.textPrimary;
+    final bg = active ? (activeBg ?? palette.accentTint) : Colors.transparent;
+    return Center(
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              width: btnSize,
+              height: btnSize,
+              margin: EdgeInsets.symmetric(horizontal: compact ? 0 : 2),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  TvIcon(
+                    iconId,
+                    size: compact ? 19.5 : 21,
+                    color: fg,
+                    hollowFillColor: palette.surface,
+                  ),
+                  if (badge != null)
+                    Positioned(
+                      right: 2,
+                      top: 2,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 3,
+                          vertical: 0.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.amber,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          badge!,
+                          style: const TextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            height: 1.1,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Favorites Strip
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _FavoritesStrip extends StatelessWidget {
+  const _FavoritesStrip({
+    required this.palette,
+    required this.activeToolId,
+    required this.favorites,
+    required this.findTool,
+    required this.onSelectTool,
+    required this.onOpenPicker,
+  });
+
+  final TvPalette palette;
+  final String activeToolId;
+  final List<String> favorites;
+  final OverlayToolItem Function(String id) findTool;
+  final ValueChanged<String> onSelectTool;
+  final VoidCallback onOpenPicker;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 44,
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: palette.borderSubtle, width: 1),
+        ),
+      ),
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        itemCount: favorites.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        itemBuilder: (_, idx) {
+          if (idx == favorites.length) {
+            return InkWell(
+              borderRadius: BorderRadius.circular(9),
+              onTap: onOpenPicker,
+              child: Container(
+                width: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: palette.surfaceElevated,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: palette.borderSubtle),
+                ),
+                child: Icon(
+                  Icons.add_rounded,
+                  size: 18,
+                  color: palette.textSecondary,
+                ),
+              ),
+            );
+          }
+          final tool = findTool(favorites[idx]);
+          final selected = tool.id == activeToolId;
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(9),
+              onTap: () => onSelectTool(tool.id),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color:
+                      selected ? palette.accentTint : palette.surfaceElevated,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: selected ? palette.accent : Colors.transparent,
+                    width: 1,
+                  ),
+                ),
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (!isLandscape &&
-                        !_overlayState.nativeTvMode &&
-                        _overlayState.favorites.isNotEmpty)
-                      _FavoritesStrip(
-                        activeToolId: _overlayState.tool,
-                        favorites: _overlayState.favorites,
-                        findTool: _findTool,
-                        onSelectTool: (id) => _callOverlay(
-                          'window.__TV_DRAW_PRO__.selectTool(${jsonEncode(id)});',
-                        ),
-                        onOpenPicker: _openToolSheet,
-                      ),
-                    SizedBox(
-                      height: 48,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          children: [
-                            _BarAction(
-                              icon: activeTool.icon,
-                              label: activeTool.label,
-                              active: !_overlayState.nativeTvMode &&
-                                  _overlayState.tool != 'cursor',
-                              onTap: _openToolSheet,
-                            ),
-                            _ModeChip(
-                              nativeTvMode: _overlayState.nativeTvMode,
-                              onTap: () => _callOverlay(
-                                'window.__TV_DRAW_PRO__.toggleMode();',
-                              ),
-                            ),
-                            _BarIconButton(
-                              icon: Icons.near_me_outlined,
-                              tooltip: 'Cursor',
-                              active: _overlayState.tool == 'cursor',
-                              onTap: () => _callOverlay(
-                                'window.__TV_DRAW_PRO__.selectTool("cursor");',
-                              ),
-                            ),
-                            _BarIconButton(
-                              icon: Icons.undo,
-                              tooltip: 'Undo',
-                              onTap: () => _callOverlay(
-                                'window.__TV_DRAW_PRO__.undo();',
-                              ),
-                            ),
-                            _BarIconButton(
-                              icon: Icons.redo,
-                              tooltip: 'Redo',
-                              onTap: () => _callOverlay(
-                                'window.__TV_DRAW_PRO__.redo();',
-                              ),
-                            ),
-                            _BarIconButton(
-                              icon: Icons.attractions,
-                              tooltip: 'Magnet',
-                              active: _overlayState.magnet,
-                              activeColor: _overlayState.magnetMode == 'strong'
-                                  ? const Color(0xFFFF9800)
-                                  : const Color(0xFF5B9CF6),
-                              onTap: () => _callOverlay(
-                                'window.__TV_DRAW_PRO__.toggleMagnet();',
-                              ),
-                            ),
-                            _BarIconButton(
-                              icon: Icons.push_pin_outlined,
-                              tooltip: 'Stay in Drawing Mode',
-                              active: _overlayState.stayInDrawingMode,
-                              onTap: () => _callOverlay(
-                                'window.__TV_DRAW_PRO__.toggleStay();',
-                              ),
-                            ),
-                            _BarIconButton(
-                              icon: _overlayState.drawingsHidden
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                              tooltip: 'Hide / Show Drawings',
-                              active: _overlayState.drawingsHidden,
-                              activeColor: const Color(0xFFF23645),
-                              onTap: () => _callOverlay(
-                                'window.__TV_DRAW_PRO__.toggleHideAll();',
-                              ),
-                            ),
-                            _BarIconButton(
-                              icon: _isInjected ? Icons.more_horiz : Icons.bolt,
-                              tooltip: _isInjected ? 'More' : 'Inject Overlay',
-                              onTap: _isInjected
-                                  ? _openMoreSheet
-                                  : () => _injectIfNeeded(force: true),
-                            ),
-                            _BarIconButton(
-                              icon: Icons.keyboard_arrow_down,
-                              tooltip: 'Collapse',
-                              onTap: () => setState(() => _barCollapsed = true),
-                            ),
-                          ],
-                        ),
+                    TvIcon(
+                      tool.id,
+                      size: 18,
+                      color:
+                          selected ? palette.accentLight : palette.textPrimary,
+                      hollowFillColor: selected
+                          ? palette.accentHollow
+                          : palette.surfaceElevated,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      tool.label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w500,
+                        color: selected
+                            ? palette.accentLight
+                            : palette.textPrimary,
                       ),
                     ),
                   ],
                 ),
               ),
             ),
+          );
+        },
+      ),
     );
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Collapsed Floating Pill (Frosted Glass)
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _CollapsedDockPill extends StatelessWidget {
   const _CollapsedDockPill({
+    required this.palette,
     required this.activeTool,
     required this.nativeTvMode,
     required this.onExpand,
     required this.onCursor,
   });
 
+  final TvPalette palette;
   final OverlayToolItem activeTool;
   final bool nativeTvMode;
   final VoidCallback onExpand;
@@ -536,13 +1190,10 @@ class _CollapsedDockPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDrawing = !nativeTvMode && activeTool.id != 'cursor';
-    return Material(
-      color: const Color(0xE61E222D),
-      elevation: 6,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: Color(0xFF2A2E39)),
-      ),
+    return TvGlassBox(
+      palette: palette,
+      borderRadius: BorderRadius.circular(24),
+      borderColor: isDrawing ? palette.accent : palette.border,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -550,35 +1201,43 @@ class _CollapsedDockPill extends StatelessWidget {
             borderRadius: BorderRadius.circular(24),
             onTap: onExpand,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    activeTool.icon,
-                    size: 18,
-                    color: isDrawing
-                        ? const Color(0xFF5B9CF6)
-                        : const Color(0xFFD1D4DC),
+                  TvIcon(
+                    nativeTvMode ? 'cursor' : activeTool.id,
+                    size: 20,
+                    color:
+                        isDrawing ? palette.accentLight : palette.textPrimary,
+                    hollowFillColor: palette.surface,
                   ),
                   const SizedBox(width: 6),
-                  const Icon(
-                    Icons.keyboard_arrow_up,
+                  Icon(
+                    Icons.keyboard_arrow_up_rounded,
                     size: 18,
-                    color: Color(0xFF9598A1),
+                    color: palette.textSecondary,
                   ),
                 ],
               ),
             ),
           ),
           if (isDrawing) ...[
-            Container(width: 1, height: 20, color: const Color(0xFF2A2E39)),
-            IconButton(
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-              padding: EdgeInsets.zero,
-              icon: const Icon(Icons.close, size: 18, color: Color(0xFFD1D4DC)),
-              tooltip: 'Cursor',
-              onPressed: onCursor,
+            Container(width: 1, height: 22, color: palette.borderSubtle),
+            InkWell(
+              borderRadius: const BorderRadius.horizontal(
+                right: Radius.circular(24),
+              ),
+              onTap: onCursor,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+                child: TvIcon(
+                  'close',
+                  size: 17,
+                  color: palette.textSecondary,
+                ),
+              ),
             ),
           ],
         ],
@@ -587,8 +1246,13 @@ class _CollapsedDockPill extends StatelessWidget {
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Floating Context Pills (Frosted Glass)
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _SelectionContextPill extends StatelessWidget {
   const _SelectionContextPill({
+    required this.palette,
     required this.locked,
     required this.isVi,
     required this.onSettings,
@@ -598,6 +1262,7 @@ class _SelectionContextPill extends StatelessWidget {
     required this.onDeselect,
   });
 
+  final TvPalette palette;
   final bool locked;
   final bool isVi;
   final VoidCallback onSettings;
@@ -608,13 +1273,9 @@ class _SelectionContextPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xF01E222D),
-      elevation: 8,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFF363A45)),
-      ),
+    return TvGlassBox(
+      palette: palette,
+      borderRadius: BorderRadius.circular(14),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -622,32 +1283,49 @@ class _SelectionContextPill extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             _ContextChipButton(
-              icon: Icons.tune,
+              palette: palette,
+              iconId: 'settings',
               label: isVi ? 'Chỉnh sửa' : 'Style',
               onTap: onSettings,
             ),
             _ContextChipButton(
-              icon: Icons.copy_outlined,
+              palette: palette,
+              iconId: 'clone',
               label: isVi ? 'Nhân bản' : 'Clone',
               onTap: onClone,
             ),
             _ContextChipButton(
-              icon: locked ? Icons.lock : Icons.lock_open,
-              label: locked ? (isVi ? 'Đã khóa' : 'Locked') : (isVi ? 'Khóa' : 'Lock'),
+              palette: palette,
+              iconId: locked ? 'lock' : 'unlock',
+              label: locked
+                  ? (isVi ? 'Đã khóa' : 'Locked')
+                  : (isVi ? 'Khóa' : 'Lock'),
               active: locked,
               onTap: onToggleLock,
             ),
             _ContextChipButton(
-              icon: Icons.delete_outline,
+              palette: palette,
+              iconId: 'trash',
               label: isVi ? 'Xóa' : 'Delete',
-              color: const Color(0xFFF23645),
+              color: palette.danger,
               onTap: onDelete,
             ),
-            IconButton(
-              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
-              padding: EdgeInsets.zero,
-              icon: const Icon(Icons.close, size: 18, color: Color(0xFF9598A1)),
-              onPressed: onDeselect,
+            const SizedBox(width: 2),
+            Container(width: 1, height: 20, color: palette.borderSubtle),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: onDeselect,
+              child: SizedBox(
+                width: 36,
+                height: 36,
+                child: Center(
+                  child: TvIcon(
+                    'close',
+                    size: 16,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -658,14 +1336,16 @@ class _SelectionContextPill extends StatelessWidget {
 
 class _DraftContextPill extends StatelessWidget {
   const _DraftContextPill({
-    required this.toolLabel,
+    required this.palette,
+    required this.tool,
     required this.isPathDraft,
     required this.isVi,
     required this.onFinish,
     required this.onCancel,
   });
 
-  final String toolLabel;
+  final TvPalette palette;
+  final OverlayToolItem tool;
   final bool isPathDraft;
   final bool isVi;
   final VoidCallback onFinish;
@@ -673,53 +1353,63 @@ class _DraftContextPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xF01E222D),
-      elevation: 8,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFF2962FF)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.edit, size: 16, color: Color(0xFF5B9CF6)),
-            const SizedBox(width: 8),
-            Text(
-              toolLabel,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFFF0F3FA),
-              ),
+    return TvGlassBox(
+      palette: palette,
+      borderRadius: BorderRadius.circular(14),
+      borderColor: palette.accent,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TvIcon(
+            tool.id,
+            size: 18,
+            color: palette.accentLight,
+            hollowFillColor: palette.surface,
+          ),
+          const SizedBox(width: 8),
+          Text(
+            tool.label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: palette.textPrimary,
             ),
-            if (isPathDraft) ...[
-              const SizedBox(width: 10),
-              FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 34),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  backgroundColor: const Color(0xFF2962FF),
-                  foregroundColor: Colors.white,
+          ),
+          if (isPathDraft) ...[
+            const SizedBox(width: 10),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                backgroundColor: palette.accent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                onPressed: onFinish,
-                child: Text(isVi ? 'Xong' : 'Done'),
               ),
-            ],
-            const SizedBox(width: 6),
-            TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                foregroundColor: const Color(0xFFF23645),
+              onPressed: onFinish,
+              child: Text(
+                isVi ? 'Xong' : 'Done',
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
               ),
-              onPressed: onCancel,
-              child: Text(isVi ? 'Hủy' : 'Cancel'),
             ),
           ],
-        ),
+          const SizedBox(width: 4),
+          TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              foregroundColor: palette.danger,
+            ),
+            onPressed: onCancel,
+            child: Text(
+              isVi ? 'Hủy' : 'Cancel',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -727,14 +1417,16 @@ class _DraftContextPill extends StatelessWidget {
 
 class _ContextChipButton extends StatelessWidget {
   const _ContextChipButton({
-    required this.icon,
+    required this.palette,
+    required this.iconId,
     required this.label,
     required this.onTap,
     this.active = false,
     this.color,
   });
 
-  final IconData icon;
+  final TvPalette palette;
+  final String iconId;
   final String label;
   final VoidCallback onTap;
   final bool active;
@@ -742,264 +1434,54 @@ class _ContextChipButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = color ??
-        (active ? const Color(0xFF5B9CF6) : const Color(0xFFD1D4DC));
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 17, color: fg),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: fg,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FavoritesStrip extends StatelessWidget {
-  const _FavoritesStrip({
-    required this.activeToolId,
-    required this.favorites,
-    required this.findTool,
-    required this.onSelectTool,
-    required this.onOpenPicker,
-  });
-
-  final String activeToolId;
-  final List<String> favorites;
-  final OverlayToolItem Function(String id) findTool;
-  final ValueChanged<String> onSelectTool;
-  final VoidCallback onOpenPicker;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 40,
-      decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: Color(0xFF262A35), width: 1),
-        ),
-      ),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        itemCount: favorites.length + 1,
-        separatorBuilder: (_, __) => const SizedBox(width: 4),
-        itemBuilder: (_, idx) {
-          if (idx == favorites.length) {
-            return InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: onOpenPicker,
-              child: Container(
-                width: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF252936),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.add,
-                  size: 18,
-                  color: Color(0xFF9598A1),
-                ),
-              ),
-            );
-          }
-          final tool = findTool(favorites[idx]);
-          final selected = tool.id == activeToolId;
-          return InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => onSelectTool(tool.id),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected
-                    ? const Color(0x382962FF)
-                    : const Color(0xFF252936),
-                borderRadius: BorderRadius.circular(8),
-                border: selected
-                    ? Border.all(color: const Color(0xFF2962FF))
-                    : null,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    tool.icon,
-                    size: 16,
-                    color: selected
-                        ? const Color(0xFF5B9CF6)
-                        : const Color(0xFFD1D4DC),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    tool.label,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected
-                          ? const Color(0xFF5B9CF6)
-                          : const Color(0xFFD1D4DC),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _ModeChip extends StatelessWidget {
-  const _ModeChip({
-    required this.nativeTvMode,
-    required this.onTap,
-  });
-
-  final bool nativeTvMode;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = nativeTvMode ? const Color(0xFFFF9800) : const Color(0xFF5B9CF6);
-    final bg = nativeTvMode
-        ? const Color(0x2EFF9800)
-        : const Color(0x2E2962FF);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+    final fg = color ?? (active ? palette.accentLight : palette.textPrimary);
+    return Material(
+      color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         onTap: onTap,
-        child: Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Text(
-            nativeTvMode ? 'TV' : 'Overlay',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: fg,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BarAction extends StatelessWidget {
-  const _BarAction({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = active ? const Color(0xFF5B9CF6) : const Color(0xFFD1D4DC);
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 19, color: color),
-            const SizedBox(width: 5),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 88),
-              child: Text(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TvIcon(iconId, size: 17, color: fg),
+              const SizedBox(width: 5),
+              Text(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
                 ),
               ),
-            ),
-            const Icon(Icons.arrow_drop_up, size: 16, color: Color(0xFF9598A1)),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _BarIconButton extends StatelessWidget {
-  const _BarIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-    this.active = false,
-    this.activeColor = const Color(0xFF5B9CF6),
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-  final bool active;
-  final Color activeColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 44,
-      height: 44,
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: onTap,
-        padding: EdgeInsets.zero,
-        icon: Icon(
-          icon,
-          size: 21,
-          color: active ? activeColor : const Color(0xFF9598A1),
-        ),
-      ),
-    );
-  }
-}
+// ─────────────────────────────────────────────────────────────────────────────
+// Tool Picker Bottom Sheet (2-Column Grid + Frosted Glass + Dark/Light)
+// ─────────────────────────────────────────────────────────────────────────────
 
 class _ToolPickerSheet extends StatefulWidget {
   const _ToolPickerSheet({
+    required this.palette,
     required this.activeToolId,
     required this.favorites,
+    required this.drawingCount,
     required this.isVi,
     required this.onSelect,
     required this.onToggleFavorite,
   });
 
+  final TvPalette palette;
   final String activeToolId;
   final List<String> favorites;
+  final int drawingCount;
   final bool isVi;
   final ValueChanged<String> onSelect;
   final ValueChanged<String> onToggleFavorite;
@@ -1009,10 +1491,6 @@ class _ToolPickerSheet extends StatefulWidget {
 }
 
 class _ToolPickerSheetState extends State<_ToolPickerSheet> {
-  String _query = '';
-  String _category = 'All';
-  late Set<String> _favSet;
-
   static const List<String> _categories = [
     'All',
     'Favorites',
@@ -1025,25 +1503,39 @@ class _ToolPickerSheetState extends State<_ToolPickerSheet> {
     'Patterns',
   ];
 
+  final TextEditingController _searchCtrl = TextEditingController();
+  late final Set<String> _favSet;
+  String _category = 'All';
+  String _query = '';
+
   @override
   void initState() {
     super.initState();
-    _favSet = Set<String>.from(widget.favorites);
+    _favSet = widget.favorites.toSet();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = widget.palette;
     final q = _query.toLowerCase();
-    final filtered = kMobileTools.where((t) {
-      if (_category == 'Favorites' && !_favSet.contains(t.id)) return false;
-      if (_category != 'All' &&
+    final filtered = kMobileTools.where((item) {
+      if (_category == 'Favorites' && !_favSet.contains(item.id)) {
+        return false;
+      } else if (_category != 'All' &&
           _category != 'Favorites' &&
-          t.category != _category) {
+          item.category != _category) {
         return false;
       }
       if (q.isEmpty) return true;
-      return t.label.toLowerCase().contains(q) ||
-          t.category.toLowerCase().contains(q);
+      return item.label.toLowerCase().contains(q) ||
+          item.category.toLowerCase().contains(q) ||
+          item.id.toLowerCase().contains(q);
     }).toList();
 
     return DraggableScrollableSheet(
@@ -1051,130 +1543,563 @@ class _ToolPickerSheetState extends State<_ToolPickerSheet> {
       initialChildSize: 0.72,
       minChildSize: 0.45,
       maxChildSize: 0.92,
-      builder: (ctx, scrollCtrl) => Column(
-        children: [
-          const SizedBox(height: 8),
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: const Color(0xFF434651),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: TextField(
-              onChanged: (v) => setState(() => _query = v.trim()),
-              style: const TextStyle(color: Color(0xFFD1D4DC), fontSize: 15),
-              decoration: InputDecoration(
-                hintText: widget.isVi
-                    ? 'Tìm công cụ vẽ...'
-                    : 'Search drawing tools...',
-                hintStyle: const TextStyle(color: Color(0xFF787B86)),
-                prefixIcon: const Icon(Icons.search, color: Color(0xFF787B86)),
-                filled: true,
-                fillColor: const Color(0xFF131722),
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
+      builder: (ctx, scrollCtrl) => TvGlassBox(
+        palette: p,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        blurSigma: 16,
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: p.border,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
-          ),
-          SizedBox(
-            height: 40,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: _categories.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (_, idx) {
-                final cat = _categories[idx];
-                final active = _category == cat;
-                return ChoiceChip(
-                  label: Text(cat),
-                  selected: active,
-                  onSelected: (_) => setState(() => _category = cat),
-                  backgroundColor: const Color(0xFF131722),
-                  selectedColor: const Color(0x382962FF),
-                  side: BorderSide(
-                    color: active
-                        ? const Color(0xFF2962FF)
-                        : const Color(0xFF2A2E39),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              child: Row(
+                children: [
+                  const TvIcon('logo', size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.isVi ? 'Công cụ vẽ' : 'Drawing Tools',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
                   ),
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                    color: active
-                        ? const Color(0xFF5B9CF6)
-                        : const Color(0xFFD1D4DC),
-                  ),
-                );
-              },
+                  if (widget.drawingCount > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.surfaceElevated,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.borderSubtle),
+                      ),
+                      child: Text(
+                        '${widget.drawingCount}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Expanded(
-            child: ListView.builder(
-              controller: scrollCtrl,
-              itemCount: filtered.length,
-              itemBuilder: (_, idx) {
-                final item = filtered[idx];
-                final isSelected = item.id == widget.activeToolId;
-                final isFav = _favSet.contains(item.id);
-                return ListTile(
-                  minVerticalPadding: 10,
-                  leading: Icon(
-                    item.icon,
-                    color: isSelected
-                        ? const Color(0xFF5B9CF6)
-                        : const Color(0xFFD1D4DC),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _query = v.trim()),
+                style: TextStyle(color: p.textPrimary, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: widget.isVi
+                      ? 'Tìm công cụ vẽ...'
+                      : 'Search drawing tools...',
+                  hintStyle: TextStyle(color: p.textMuted),
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    size: 20,
+                    color: p.textSecondary,
                   ),
-                  title: Text(
-                    item.label,
-                    style: TextStyle(
-                      color: isSelected
-                          ? const Color(0xFF5B9CF6)
-                          : const Color(0xFFD1D4DC),
-                      fontWeight:
-                          isSelected ? FontWeight.w600 : FontWeight.normal,
-                    ),
-                  ),
-                  subtitle: Text(
-                    item.category,
-                    style: const TextStyle(
-                      color: Color(0xFF787B86),
-                      fontSize: 12,
-                    ),
-                  ),
-                  trailing: item.id == 'cursor'
+                  suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
                           icon: Icon(
-                            isFav ? Icons.star : Icons.star_border,
-                            color: isFav
-                                ? const Color(0xFFFFB74D)
-                                : const Color(0xFF787B86),
+                            Icons.close_rounded,
+                            size: 18,
+                            color: p.textSecondary,
                           ),
                           onPressed: () {
-                            setState(() {
-                              if (isFav) {
-                                _favSet.remove(item.id);
-                              } else {
-                                _favSet.add(item.id);
-                              }
-                            });
-                            widget.onToggleFavorite(item.id);
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
                           },
                         ),
-                  onTap: () => widget.onSelect(item.id),
-                );
-              },
+                  filled: true,
+                  fillColor: p.bgBase,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: p.borderSubtle),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: p.borderSubtle),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: p.accent),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 36,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: _categories.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 6),
+                itemBuilder: (_, idx) {
+                  final cat = _categories[idx];
+                  final active = _category == cat;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => setState(() => _category = cat),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: active ? p.accentTint : p.surfaceElevated,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: active ? p.accent : p.borderSubtle,
+                        ),
+                      ),
+                      child: Text(
+                        cat,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight:
+                              active ? FontWeight.w600 : FontWeight.w500,
+                          color: active ? p.accentLight : p.textSecondary,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: GridView.builder(
+                controller: scrollCtrl,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 2.85,
+                ),
+                itemCount: filtered.length,
+                itemBuilder: (_, idx) {
+                  final item = filtered[idx];
+                  final isSelected = item.id == widget.activeToolId;
+                  final isFav = _favSet.contains(item.id);
+                  return Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => widget.onSelect(item.id),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                        decoration: BoxDecoration(
+                          color: isSelected ? p.accentTint : p.surfaceElevated,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isSelected ? p.accent : p.borderSubtle,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            TvIcon(
+                              item.id,
+                              size: 21,
+                              color:
+                                  isSelected ? p.accentLight : p.textPrimary,
+                              hollowFillColor: isSelected
+                                  ? p.accentHollow
+                                  : p.surfaceElevated,
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: isSelected
+                                      ? p.accentLight
+                                      : p.textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (item.id != 'cursor')
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    if (isFav) {
+                                      _favSet.remove(item.id);
+                                    } else {
+                                      _favSet.add(item.id);
+                                    }
+                                  });
+                                  widget.onToggleFavorite(item.id);
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Icon(
+                                    isFav
+                                        ? Icons.star_rounded
+                                        : Icons.star_outline_rounded,
+                                    size: 17,
+                                    color: isFav ? p.amber : p.textMuted,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// More & Actions Bottom Sheet (Dark/Light Toggle + Frosted Glass)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _MoreActionsSheet extends StatelessWidget {
+  const _MoreActionsSheet({
+    required this.palette,
+    required this.state,
+    required this.isVi,
+    required this.onToggleTheme,
+    required this.onReplay,
+    required this.onToggleHide,
+    required this.onToggleLock,
+    required this.onSettings,
+    required this.onExport,
+    required this.onImport,
+    required this.onReload,
+  });
+
+  final TvPalette palette;
+  final OverlayStateSnapshot state;
+  final bool isVi;
+  final VoidCallback onToggleTheme;
+  final VoidCallback onReplay;
+  final VoidCallback onToggleHide;
+  final VoidCallback onToggleLock;
+  final VoidCallback onSettings;
+  final VoidCallback onExport;
+  final VoidCallback onImport;
+  final VoidCallback onReload;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return TvGlassBox(
+      palette: p,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      blurSigma: 16,
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: p.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              // Manual Dark / Light Theme Switcher
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(13),
+                  onTap: onToggleTheme,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.surfaceElevated,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: p.borderSubtle),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          p.isDark
+                              ? Icons.dark_mode_rounded
+                              : Icons.light_mode_rounded,
+                          size: 20,
+                          color: p.accentLight,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isVi ? 'Giao diện' : 'Theme',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.accentTint,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: p.accent),
+                          ),
+                          child: Text(
+                            p.isDark
+                                ? (isVi ? 'Tối (Dark)' : 'Dark')
+                                : (isVi ? 'Sáng (Light)' : 'Light'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: p.accentLight,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              // Quick 2x2 Action Grid
+              Row(
+                children: [
+                  Expanded(
+                    child: _QuickActionTile(
+                      palette: p,
+                      iconId: 'replay',
+                      label: state.replayActive
+                          ? (isVi ? 'Thoát Replay' : 'Exit Replay')
+                          : 'Bar Replay',
+                      active: state.replayActive,
+                      onTap: onReplay,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _QuickActionTile(
+                      palette: p,
+                      iconId: state.drawingsHidden ? 'eye' : 'eyeOff',
+                      label: state.drawingsHidden
+                          ? (isVi ? 'Hiện nét vẽ' : 'Show Drawings')
+                          : (isVi ? 'Ẩn nét vẽ' : 'Hide Drawings'),
+                      active: state.drawingsHidden,
+                      onTap: onToggleHide,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _QuickActionTile(
+                      palette: p,
+                      iconId: state.lockAll ? 'unlock' : 'lock',
+                      label: state.lockAll
+                          ? (isVi ? 'Mở khóa hết' : 'Unlock All')
+                          : (isVi ? 'Khóa tất cả' : 'Lock All'),
+                      active: state.lockAll,
+                      onTap: onToggleLock,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _QuickActionTile(
+                      palette: p,
+                      iconId: 'settings',
+                      label: isVi ? 'Cài đặt' : 'Settings',
+                      onTap: onSettings,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // Grouped Utility Actions
+              Container(
+                decoration: BoxDecoration(
+                  color: p.surfaceElevated,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: p.borderSubtle),
+                ),
+                child: Column(
+                  children: [
+                    _SheetActionRow(
+                      palette: p,
+                      icon: Icons.copy_all_rounded,
+                      label: isVi
+                          ? 'Xuất nét vẽ (Copy JSON)'
+                          : 'Export Drawings (Copy JSON)',
+                      onTap: onExport,
+                    ),
+                    Divider(height: 1, color: p.borderSubtle),
+                    _SheetActionRow(
+                      palette: p,
+                      icon: Icons.paste_rounded,
+                      label: isVi
+                          ? 'Nhập nét vẽ (Paste JSON)'
+                          : 'Import Drawings (Paste JSON)',
+                      onTap: onImport,
+                    ),
+                    Divider(height: 1, color: p.borderSubtle),
+                    _SheetActionRow(
+                      palette: p,
+                      icon: Icons.refresh_rounded,
+                      label: isVi
+                          ? 'Tải lại biểu đồ & Inject lại'
+                          : 'Reload Chart & Re-inject',
+                      onTap: onReload,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickActionTile extends StatelessWidget {
+  const _QuickActionTile({
+    required this.palette,
+    required this.iconId,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final TvPalette palette;
+  final String iconId;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(13),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+          decoration: BoxDecoration(
+            color: active ? palette.accentTint : palette.surfaceElevated,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(
+              color: active ? palette.accent : palette.borderSubtle,
             ),
           ),
-        ],
+          child: Row(
+            children: [
+              TvIcon(
+                iconId,
+                size: 20,
+                color: active ? palette.accentLight : palette.textPrimary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: active ? palette.accentLight : palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetActionRow extends StatelessWidget {
+  const _SheetActionRow({
+    required this.palette,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final TvPalette palette;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        child: Row(
+          children: [
+            Icon(icon, size: 19, color: palette.textSecondary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: palette.textMuted,
+            ),
+          ],
+        ),
       ),
     );
   }

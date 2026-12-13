@@ -717,9 +717,12 @@
     const navItems = [
       { id: "general", label: tr("general") },
       { id: "defaults", label: tr("defaults") },
-      { id: "shortcuts", label: tr("shortcuts") },
+      ...(window.__TV_DRAW_MOBILE__ ? [] : [{ id: "shortcuts", label: tr("shortcuts") }]),
       { id: "data", label: tr("dataSync") },
     ];
+    if (window.__TV_DRAW_MOBILE__ && modalCtx.tab === "shortcuts") {
+      modalCtx.tab = "general";
+    }
     for (const ni of navItems) {
       const btn = document.createElement("button");
       btn.type = "button";

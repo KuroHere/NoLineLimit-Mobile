@@ -1,8 +1,9 @@
 function mapTvControl(el, clientX) {
-  if (!el.closest('[data-name="menu-inner"], [role="menu"]')) {
+  const menuContainerSel = '[data-name="menu-inner"], [role="menu"], [class*="drawer" i], [role="dialog"], [class*="menuWrap" i]';
+  if (!el.closest(menuContainerSel)) {
     if (el.closest('[data-name="arrow"], [data-role="arrow"], [class*="arrow" i], [class*="Arrow"]')) return null;
   }
-  if (el.closest('[data-name="menu-inner"], [role="menu"]') && el.closest('[class*="favorite" i], [class*="star" i]')) {
+  if (el.closest(menuContainerSel) && el.closest('[class*="favorite" i], [class*="star" i], [class*="help" i], [class*="question" i]')) {
     if (typeof syncTvFavorites === "function") {
       setTimeout(() => {
         if (syncTvFavorites() && typeof refreshFavBar === "function") refreshFavBar();
@@ -11,12 +12,12 @@ function mapTvControl(el, clientX) {
     return null;
   }
 
-  const btn = el.closest('button, [role="button"], [role="menuitem"], [data-name^="LineTool"]') || el.closest('[data-name]');
+  const btn = el.closest('button, [role="button"], [role="menuitem"], [data-name^="LineTool"], [class*="item-" i]') || el.closest('[data-name]');
   if (!btn) return null;
 
   const leftToolbar = btn.closest('[data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar"]');
   const inLeftToolbar = leftToolbar !== null;
-  const inPopupOrFav = btn.closest('[class*="floating-toolbar" i], [class*="favorite" i], [data-name="favorite-drawings-toolbar"], [data-name="menu-inner"], [role="menu"], [class*="menuWrap"]') !== null;
+  const inPopupOrFav = btn.closest('[class*="floating-toolbar" i], [class*="favorite" i], [data-name="favorite-drawings-toolbar"], [data-name="menu-inner"], [role="menu"], [class*="menuWrap" i], [class*="drawer" i], [role="dialog"]') !== null;
   if (!inLeftToolbar && !inPopupOrFav) return null;
 
   if (inLeftToolbar && typeof clientX === "number") {
@@ -77,7 +78,7 @@ function handleTvToolbarEvent(e) {
   e.stopImmediatePropagation();
   e.preventDefault();
 
-  const inMenu = e.target.closest('[data-name="menu-inner"], [role="menu"]') !== null;
+  const inMenu = e.target.closest('[data-name="menu-inner"], [role="menu"], [class*="drawer" i], [role="dialog"]') !== null;
 
   if (e.type !== "click" && (inMenu || e.type !== "pointerdown")) return;
   if (inMenu && e.type !== "click") return;
@@ -148,9 +149,22 @@ function handleTvToolbarEvent(e) {
     return;
   }
   if (mapped.tool) {
-    const menu = e.target.closest('[data-name="menu-inner"], [role="menu"]');
+    const menu = e.target.closest('[data-name="menu-inner"], [role="menu"], [class*="drawer" i], [role="dialog"]');
     if (menu) {
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      const tvBackdrop = document.querySelector('[data-name="drawer-backdrop"], [class*="backdrop" i]');
+      if (tvBackdrop && tvBackdrop !== modalBackdrop) {
+        tvBackdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        tvBackdrop.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        tvBackdrop.click();
+      }
+      if (menu.isConnected) {
+        const wrapper = menu.closest('[data-name="menu-inner"], [class*="drawer" i], [role="dialog"]') || menu;
+        wrapper.style.display = "none";
+        setTimeout(() => {
+          if (wrapper.isConnected) wrapper.style.display = "";
+        }, 350);
+      }
     }
     selectTool(mapped.tool);
   }
@@ -518,6 +532,23 @@ overlay.addEventListener("mousedown", (e) => {
     return;
   }
 
+  if (state.tool === "long" || state.tool === "short") {
+    pushHistory();
+    const isLong = state.tool === "long";
+    const defW = Math.max(100, Math.min(200, chartRect.width * 0.16));
+    const defH = Math.max(40, Math.min(90, chartRect.height * 0.12));
+    const p0 = toChartPt(x, y);
+    const p1 = toChartPt(x + defW, isLong ? y + defH : y - defH);
+    const s = buildShapeFromPreset(state.tool, [p0, p1], { rrRatio: 1 });
+    shapes.push(s);
+    setSingleSelection(s.id);
+    saveDb();
+    refreshStatus();
+    refreshPropBar();
+    if (!state.config.stayInDrawingMode) selectTool("cursor");
+    return;
+  }
+
   if (["hline", "hray", "vline", "cross", "arrowup", "arrowdown", "pricelabel", "anchoredvwap", "anchoredvp", "text", "note", "comment", "signpost", "flag", "table"].includes(state.tool)) {
     pushHistory();
     const placePt = state.tool === "signpost" ? snapSignpostToCandle(rawX, rawY) : { x, y };
@@ -574,7 +605,7 @@ overlay.addEventListener("mousedown", (e) => {
   if (state.tool === "brush" || state.tool === "highlighter") {
     state.drag = { mode: "new", shape: s };
   } else {
-    state.draft = { shape: s, step: 1, startX: e.clientX, startY: e.clientY, moved: false };
+    state.draft = { shape: s, step: 1, startX: e.clientX, startY: e.clientY, startTime: Date.now(), moved: false };
   }
   refreshStatus();
   refreshPropBar();
@@ -850,7 +881,9 @@ window.addEventListener(
     if (state.draft) {
       const s = state.draft.shape;
       state.magnetSnap = mag.snapped ? { x, y } : null;
-      if (Math.hypot(e.clientX - state.draft.startX, e.clientY - state.draft.startY) > 6) {
+      const draftDist = Math.hypot(e.clientX - state.draft.startX, e.clientY - state.draft.startY);
+      const draftElapsed = Date.now() - (state.draft.startTime || 0);
+      if ((draftElapsed > 150 && draftDist > 14) || draftDist > 48) {
         state.draft.moved = true;
       }
       const reqPts = TOOL_POINT_COUNTS[s.tool] || 2;
@@ -896,8 +929,18 @@ window.addEventListener(
         state.magnetSnap = mag.snapped ? { x, y } : null;
         const a = toScreenPt(s.pts[0]);
         const b = toScreenPt(s.pts[1] || s.pts[0]);
+        const entryP = s.pts[0]?.price;
+        const oldSlP = s.pts[1]?.price;
+        const oldTpDist = entryP != null && oldSlP != null ? Math.abs(entryP - oldSlP) * (s.rrRatio || 1) : null;
         const slY = s.tool === "long" ? Math.max(a.y + 2, y) : Math.min(a.y - 2, y);
         s.pts[1] = toChartPt(b.x, slY);
+        const newSlP = s.pts[1]?.price;
+        if (oldTpDist != null && oldTpDist > 0 && entryP != null && newSlP != null) {
+          const newRisk = Math.abs(entryP - newSlP);
+          if (newRisk > 0) {
+            s.rrRatio = Math.max(0.01, oldTpDist / newRisk);
+          }
+        }
       } else if (state.drag.mode === "lsWidth") {
         state.magnetSnap = null;
         const a = toScreenPt(s.pts[0]);
@@ -982,19 +1025,48 @@ window.addEventListener(
         setChartCursor(key === "m1" || key === "m2" ? "ns-resize" : "grabbing");
       } else if (state.drag.mode === "pt") {
         let nx = x, ny = y;
-        if (s.pts.length >= 2 && (state.drag.ptIdx === 0 || state.drag.ptIdx === 1)) {
-          const anchor = toScreenPt(s.pts[state.drag.ptIdx === 0 ? 1 : 0]);
-          const snapped = applyShiftSnap(anchor, clamped.x, clamped.y, mag, e.shiftKey, s.tool);
-          state.magnetSnap = snapped.snapPt;
-          nx = snapped.x;
-          ny = snapped.y;
-        } else {
+        if ((s.tool === "long" || s.tool === "short") && state.drag.ptIdx === 0 && s.pts.length >= 2) {
           state.magnetSnap = mag.snapped ? { x, y } : null;
-          if (e.shiftKey) nx = snapXToCandle(x);
+          const isLong = s.tool === "long";
+          const aOld = toScreenPt(s.pts[0]);
+          const bOld = toScreenPt(s.pts[1]);
+          const oldEntryP = s.pts[0]?.price;
+          const slP = s.pts[1]?.price;
+          const rr = s.rrRatio || 1;
+          const oldTpP = oldEntryP != null && slP != null
+            ? (isLong ? oldEntryP + Math.abs(oldEntryP - slP) * rr : oldEntryP - Math.abs(oldEntryP - slP) * rr)
+            : null;
+          const riskPx = Math.max(Math.abs(bOld.y - aOld.y), 1);
+          const tpY = isLong ? aOld.y - riskPx * rr : aOld.y + riskPx * rr;
+          const slY = isLong ? aOld.y + riskPx : aOld.y - riskPx;
+          ny = isLong
+            ? Math.max(tpY + 2, Math.min(slY - 2, ny))
+            : Math.max(slY + 2, Math.min(tpY - 2, ny));
+          s.pts[0] = toChartPt(nx, ny);
+          const newEntryP = s.pts[0]?.price;
+          if (oldTpP != null && newEntryP != null && slP != null) {
+            const newRisk = Math.abs(newEntryP - slP);
+            const newTpDist = Math.abs(oldTpP - newEntryP);
+            if (newRisk > 0 && newTpDist > 0) {
+              s.rrRatio = Math.max(0.01, newTpDist / newRisk);
+            }
+          }
+          setChartCursor("grabbing");
+        } else {
+          if (s.pts.length >= 2 && (state.drag.ptIdx === 0 || state.drag.ptIdx === 1)) {
+            const anchor = toScreenPt(s.pts[state.drag.ptIdx === 0 ? 1 : 0]);
+            const snapped = applyShiftSnap(anchor, clamped.x, clamped.y, mag, e.shiftKey, s.tool);
+            state.magnetSnap = snapped.snapPt;
+            nx = snapped.x;
+            ny = snapped.y;
+          } else {
+            state.magnetSnap = mag.snapped ? { x, y } : null;
+            if (e.shiftKey) nx = snapXToCandle(x);
+          }
+          s.pts[state.drag.ptIdx] = toChartPt(nx, ny);
+          if (s.tool === "barspattern") s.patternBars = null;
+          setChartCursor("grabbing");
         }
-        s.pts[state.drag.ptIdx] = toChartPt(nx, ny);
-        if (s.tool === "barspattern") s.patternBars = null;
-        setChartCursor("grabbing");
       } else if (state.drag.mode === "move") {
         const dx = rawX - state.drag.startX;
         const dy = rawY - state.drag.startY;
@@ -1975,6 +2047,7 @@ window.__TV_DRAW_PRO__ = {
     (e) => {
       if (state.nativeTvMode || !state.visible || state.drawingsHidden) return;
       if (modalCtx || popover.contains(e.target) || isUiTarget(e.target)) return;
+      if (e.target && e.target.closest && e.target.closest('[data-name="menu-inner"], [role="menu"], [class*="drawer" i], [role="dialog"], [class*="menuWrap" i]')) return;
       if (e.touches.length > 1) {
         cancelTouchSession();
         return;
@@ -1988,6 +2061,7 @@ window.__TV_DRAW_PRO__ = {
 
       touchSession = {
         id: t.identifier,
+        target: e.target,
         startX: t.clientX,
         startY: t.clientY,
         lastX: t.clientX,
@@ -2005,7 +2079,7 @@ window.__TV_DRAW_PRO__ = {
         lockTouchScroll();
         e.preventDefault();
         e.stopPropagation();
-        emitMouse(isDrawMode ? overlay : window, "mousedown", t.clientX, t.clientY);
+        emitMouse(isDrawMode ? overlay : (e.target || overlay), "mousedown", t.clientX, t.clientY);
         if (state.pathDraft || hitShape) {
           touchSession.longPressTimer = setTimeout(() => {
             if (!touchSession || touchSession.moved) return;
@@ -2066,7 +2140,7 @@ window.__TV_DRAW_PRO__ = {
           if (!session.isDrawMode && !session.moved) {
             const now = Date.now();
             if (now - lastTap.time < 320 && Math.hypot(session.lastX - lastTap.x, session.lastY - lastTap.y) < 24) {
-              emitMouse(window, "dblclick", session.lastX, session.lastY);
+              emitMouse(session.target || overlay, "dblclick", session.lastX, session.lastY);
               lastTap.time = 0;
             } else {
               lastTap = { time: now, x: session.lastX, y: session.lastY };

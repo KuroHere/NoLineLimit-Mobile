@@ -27,7 +27,7 @@
   const BOX_HANDLE_TOOLS = new Set(["box", "ellipse", "fibo", "gannbox", "gannfixed", "gannsquare", "measure", "daterange", "datepricerange"]);
 
   function getBoxHandleDefs(shape) {
-    const pts = shape.pts.map(toScreenPt);
+    const pts = toShapeScreenPts(shape);
     const a = pts[0];
     const b = pts[1] || a;
     const minX = Math.min(a.x, b.x), maxX = Math.max(a.x, b.x);
@@ -77,7 +77,7 @@
     const x = Math.min(a.x, b.x);
     const w = Math.max(Math.abs(b.x - a.x), 2);
     const riskPx = Math.max(Math.abs(b.y - a.y), 1);
-    const tpPx = riskPx * (rrRatio || 2);
+    const tpPx = riskPx * (rrRatio || 1);
     const topY = isLong ? a.y - tpPx : a.y - riskPx;
     const botY = isLong ? a.y + riskPx : a.y + tpPx;
     return { x, w, riskPx, tpPx, topY, botY };
@@ -117,7 +117,7 @@
       }
       return -1;
     }
-    const pts = shape.pts.map(toScreenPt);
+    const pts = toShapeScreenPts(shape);
     const ptR = hitRadius(10);
     if (["channel", "flatchannel", "disjointchannel", "fibchannel"].includes(shape.tool) && pts.length >= 3) {
       const a = pts[0], b = pts[1], c = pts[2];
@@ -139,11 +139,22 @@
       const isLong = shape.tool === "long";
       const tpY = isLong ? a.y - tpPx : a.y + tpPx;
       const slY = isLong ? a.y + riskPx : a.y - riskPx;
-      if (Math.hypot(sx - a.x, sy - a.y) <= ptR) return 0;
-      if (Math.hypot(sx - a.x, sy - slY) <= ptR) return "sl";
-      if (Math.hypot(sx - a.x, sy - tpY) <= ptR) return "tp";
-      if (Math.hypot(sx - (x + w), sy - a.y) <= ptR) return "lsWidth";
-      return -1;
+      const candidates = [
+        { key: 0, hx: a.x, hy: a.y },
+        { key: "sl", hx: a.x, hy: slY },
+        { key: "tp", hx: a.x, hy: tpY },
+        { key: "lsWidth", hx: x + w, hy: a.y },
+      ];
+      let bestKey = -1;
+      let bestDist = ptR;
+      for (const c of candidates) {
+        const d = Math.hypot(sx - c.hx, sy - c.hy);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestKey = c.key;
+        }
+      }
+      return bestKey;
     }
     for (let i = 0; i < pts.length; i++) {
       if (Math.hypot(sx - pts[i].x, sy - pts[i].y) <= ptR) return i;
@@ -152,7 +163,7 @@
   }
 
   function hitTest(shape, sx, sy) {
-    const pts = shape.pts.map(toScreenPt);
+    const pts = toShapeScreenPts(shape);
     if (!pts.length) return false;
     const a = pts[0];
     const b = pts[1] || a;
@@ -309,7 +320,7 @@
   }
 
   function shapeIntersectsBox(shape, minX, maxX, minY, maxY) {
-    const pts = shape.pts.map(toScreenPt);
+    const pts = toShapeScreenPts(shape);
     if (!pts.length) return false;
     const a = pts[0];
     const b = pts[1] || a;
@@ -465,7 +476,7 @@
   }
 
   function hitTestShapeText(shape, sx, sy) {
-    const pts = shape.pts.map(toScreenPt);
+    const pts = toShapeScreenPts(shape);
     if (!pts.length) return false;
     if (["text", "textnote", "pricenote", "note", "callout", "comment", "signpost"].includes(shape.tool)) {
       return hitTest(shape, sx, sy);

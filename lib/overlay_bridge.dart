@@ -230,7 +230,7 @@ class OverlayScriptLoader {
 
   Future<String> buildBootstrapScript(String seedJson) async {
     _cachedBundle ??= (await Future.wait(
-      _assetFiles.map((path) => rootBundle.loadString(path)),
+      _assetFiles.map((path) => rootBundle.loadString(path, cache: false)),
     ))
         .join('\n');
 
