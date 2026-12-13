@@ -58,14 +58,14 @@
     ctx.addRow(tr("ticksLabel"), (ctrl) => {
       const tVal = tpAbs != null ? Math.round(tpAbs * 4) : "";
       ctrl.appendChild(mkNum(tVal, "1", (v) => {
-        if (riskAbs && riskAbs > 0 && v > 0) s.rrRatio = Number(((v / 4) / riskAbs).toFixed(2));
+        if (riskAbs && riskAbs > 0 && v > 0) s.rrRatio = Math.max(0.01, (v / 4) / riskAbs);
       }));
     });
     ctx.addRow(tr("priceLabel"), (ctrl) => {
       ctrl.appendChild(mkNum(tpP != null ? Number(tpP.toFixed(2)) : "", "any", (v) => {
         if (entryP != null && riskAbs && riskAbs > 0) {
           const dist = isLong ? v - entryP : entryP - v;
-          if (dist > 0) s.rrRatio = Number((dist / riskAbs).toFixed(2));
+          if (dist > 0) s.rrRatio = Math.max(0.01, dist / riskAbs);
         }
       }));
     });
@@ -254,7 +254,11 @@
   };
   SHAPE_STYLE_PANELS.forecast = (ctx, s) => {
     ctx.addBorderOrLineRow(false);
-    ctx.addCheckRow(tr("showInfoBadgesLabel"), s.showStats !== false, (v) => { s.showStats = v; });
+    ctx.addCheckRow(tr("fcShowChange"), s.showForecastChange !== false, (v) => { s.showForecastChange = v; });
+    ctx.addCheckRow(tr("fcShowDuration"), s.showForecastDuration !== false, (v) => { s.showForecastDuration = v; });
+    ctx.addCheckRow(tr("fcShowPrice"), s.showForecastPrice !== false, (v) => { s.showForecastPrice = v; });
+    ctx.addCheckRow(tr("fcShowTime"), s.showForecastTime !== false, (v) => { s.showForecastTime = v; });
+    ctx.addCheckRow(tr("fcShowStatus"), s.showForecastStatus !== false, (v) => { s.showForecastStatus = v; });
   };
   SHAPE_STYLE_PANELS.sector = renderRangePanel;
   SHAPE_STYLE_PANELS.frvp = renderVolumeProfileStyle;

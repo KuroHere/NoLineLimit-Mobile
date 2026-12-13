@@ -2137,86 +2137,123 @@
         const fmtP = (v) => (v != null && Number.isFinite(v) ? v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : "0.00");
 
         const badgeBg = col || "#2962ff";
-        ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-        const sLine1 = fmtP(p0);
-        const sLine2 = fmtDt(t0);
-        const sw = Math.max(ctx.measureText(sLine1).width, ctx.measureText(sLine2).width) + 14;
-        const sh = sLine2 ? 32 : 20;
-        const sx0 = a.x - 6;
-        const sy0 = a.y - sh - 10;
-        ctx.fillStyle = badgeBg;
-        ctx.beginPath();
-        ctx.roundRect(sx0, sy0, sw, sh, 4);
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText(sLine1, sx0 + 7, sy0 + 13);
-        if (sLine2) {
+        const showChange = shape.showForecastChange !== false;
+        const showDur = shape.showForecastDuration !== false;
+        const showPrice = shape.showForecastPrice !== false;
+        const showTime = shape.showForecastTime !== false;
+        const showStatus = shape.showForecastStatus !== false;
+
+        const sLine1 = showPrice ? fmtP(p0) : "";
+        const sLine2 = showTime ? fmtDt(t0) : "";
+        const sLines = [sLine1, sLine2].filter(Boolean);
+        if (sLines.length > 0) {
+          ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+          const sw1 = sLine1 ? ctx.measureText(sLine1).width : 0;
           ctx.font = "500 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-          ctx.fillText(sLine2, sx0 + 7, sy0 + 26);
+          const sw2 = sLine2 ? ctx.measureText(sLine2).width : 0;
+          const sw = Math.max(sw1, sw2) + 14;
+          const sh = sLines.length === 2 ? 32 : 20;
+          const sx0 = a.x - 6;
+          const sy0 = a.y - sh - 10;
+          ctx.fillStyle = badgeBg;
+          ctx.beginPath();
+          ctx.roundRect(sx0, sy0, sw, sh, 4);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          if (sLine1 && sLine2) {
+            ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+            ctx.fillText(sLine1, sx0 + 7, sy0 + 13);
+            ctx.font = "500 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+            ctx.fillText(sLine2, sx0 + 7, sy0 + 26);
+          } else {
+            ctx.font = sLine1
+              ? "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif"
+              : "500 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+            ctx.fillText(sLines[0], sx0 + 7, sy0 + 13.5);
+          }
         }
 
         const diff = p0 != null && p1 != null ? p1 - p0 : 0;
         const pct = p0 ? (diff / p0) * 100 : 0;
         const dur = fmtDur(t0, t1);
-        const tLine1 = `${diff >= 0 ? "+" : ""}${diff.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)${dur ? " in " + dur : ""}`;
-        const tLine2 = `${fmtP(p1)}${t1 != null ? "  " + fmtDt(t1) : ""}`;
-        ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-        const w1 = ctx.measureText(tLine1).width;
-        ctx.font = "500 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-        const w2 = ctx.measureText(tLine2).width;
-        const tw = Math.max(w1, w2) + 16;
-        const th = 34;
-        const tx0 = b.x - tw / 2;
-        const ty0 = b.y + 10;
-        ctx.fillStyle = badgeBg;
-        ctx.beginPath();
-        ctx.roundRect(tx0, ty0, tw, th, 4);
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-        ctx.fillText(tLine1, tx0 + 8, ty0 + 14);
-        ctx.font = "500 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-        ctx.fillText(tLine2, tx0 + 8, ty0 + 28);
+        const changeStr = showChange ? `${diff >= 0 ? "+" : ""}${diff.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)` : "";
+        const durStr = showDur && dur ? (changeStr ? `in ${dur}` : dur) : "";
+        const tLine1 = [changeStr, durStr].filter(Boolean).join(" ");
+        const tLine2 = [showPrice ? fmtP(p1) : "", showTime && t1 != null ? fmtDt(t1) : ""].filter(Boolean).join("  ");
+        const tLines = [tLine1, tLine2].filter(Boolean);
 
-        let statusText = "IN PROGRESS";
-        let statusCol = "#787b86";
-        const tv = frameTv || tvChart();
-        if (tv && p0 != null && p1 != null && Number.isFinite(a.x) && Number.isFinite(b.x)) {
-          const i0 = Math.round(tv.ts.coordinateToFloatIndex(a.x));
-          const i1 = Math.round(tv.ts.coordinateToFloatIndex(b.x));
-          const bars = tv.series.bars();
-          const lastIdx = bars.lastIndex();
-          const loIdx = Math.min(i0, i1);
-          const hiIdx = Math.max(i0, i1);
-          const bullish = p1 >= p0;
-          let hitTarget = false;
-          if (Number.isFinite(loIdx) && Number.isFinite(hiIdx) && Number.isFinite(lastIdx)) {
-            const checkEnd = Math.min(hiIdx, lastIdx);
-            for (let idx = loIdx + 1; idx <= checkEnd; idx++) {
-              const bar = bars.valueAt(idx);
-              if (!bar || typeof bar[2] !== "number" || typeof bar[3] !== "number") continue;
-              if (bullish ? bar[2] >= p1 : bar[3] <= p1) {
-                hitTarget = true;
-                break;
-              }
-            }
-            if (hitTarget) {
-              statusText = "SUCCESS";
-              statusCol = "#089981";
-            } else if (lastIdx >= hiIdx) {
-              statusText = "FAILURE";
-              statusCol = "#f23645";
-            }
+        ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+        const w1 = tLine1 ? ctx.measureText(tLine1).width : 0;
+        ctx.font = "500 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+        const w2 = tLine2 ? ctx.measureText(tLine2).width : 0;
+        let tw = tLines.length > 0 ? Math.max(w1, w2) + 16 : 0;
+        const th = tLines.length === 2 ? 34 : tLines.length === 1 ? 20 : 0;
+        const ty0 = b.y + 10;
+
+        if (tLines.length > 0) {
+          const tx0 = b.x - tw / 2;
+          ctx.fillStyle = badgeBg;
+          ctx.beginPath();
+          ctx.roundRect(tx0, ty0, tw, th, 4);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          if (tLine1 && tLine2) {
+            ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+            ctx.fillText(tLine1, tx0 + 8, ty0 + 14);
+            ctx.font = "500 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+            ctx.fillText(tLine2, tx0 + 8, ty0 + 28);
+          } else {
+            ctx.font = tLine1
+              ? "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif"
+              : "500 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+            ctx.fillText(tLines[0], tx0 + 8, ty0 + 14);
           }
         }
-        ctx.fillStyle = statusCol;
-        ctx.beginPath();
-        ctx.roundRect(tx0, ty0 + th + 3, tw, 18, 4);
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "700 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-        const stW = ctx.measureText(statusText).width;
-        ctx.fillText(statusText, tx0 + (tw - stW) / 2, ty0 + th + 15.5);
+
+        if (showStatus) {
+          let statusText = "IN PROGRESS";
+          let statusCol = "#787b86";
+          const tv = frameTv || tvChart();
+          if (tv && p0 != null && p1 != null && Number.isFinite(a.x) && Number.isFinite(b.x)) {
+            const i0 = Math.round(tv.ts.coordinateToFloatIndex(a.x));
+            const i1 = Math.round(tv.ts.coordinateToFloatIndex(b.x));
+            const bars = tv.series.bars();
+            const lastIdx = bars.lastIndex();
+            const loIdx = Math.min(i0, i1);
+            const hiIdx = Math.max(i0, i1);
+            const bullish = p1 >= p0;
+            let hitTarget = false;
+            if (Number.isFinite(loIdx) && Number.isFinite(hiIdx) && Number.isFinite(lastIdx)) {
+              const checkEnd = Math.min(hiIdx, lastIdx);
+              for (let idx = loIdx + 1; idx <= checkEnd; idx++) {
+                const bar = bars.valueAt(idx);
+                if (!bar || typeof bar[2] !== "number" || typeof bar[3] !== "number") continue;
+                if (bullish ? bar[2] >= p1 : bar[3] <= p1) {
+                  hitTarget = true;
+                  break;
+                }
+              }
+              if (hitTarget) {
+                statusText = "SUCCESS";
+                statusCol = "#089981";
+              } else if (lastIdx >= hiIdx) {
+                statusText = "FAILURE";
+                statusCol = "#f23645";
+              }
+            }
+          }
+          ctx.font = "700 10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
+          const stW = ctx.measureText(statusText).width;
+          const swBox = Math.max(tw, stW + 20);
+          const sxBox = b.x - swBox / 2;
+          const syBox = tLines.length > 0 ? ty0 + th + 3 : ty0;
+          ctx.fillStyle = statusCol;
+          ctx.beginPath();
+          ctx.roundRect(sxBox, syBox, swBox, 18, 4);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(statusText, sxBox + (swBox - stW) / 2, syBox + 12.5);
+        }
         ctx.restore();
         break;
       }

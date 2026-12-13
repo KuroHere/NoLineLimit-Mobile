@@ -23,6 +23,9 @@ class OverlayStateSnapshot {
     this.isPathDraft = false,
     this.replayActive = false,
     this.language = 'en',
+    this.syncActive = false,
+    this.syncTicker = '',
+    this.syncPeerConnected = false,
     this.favorites = const [
       'trend',
       'hline',
@@ -51,6 +54,9 @@ class OverlayStateSnapshot {
   final bool isPathDraft;
   final bool replayActive;
   final String language;
+  final bool syncActive;
+  final String syncTicker;
+  final bool syncPeerConnected;
   final List<String> favorites;
 
   factory OverlayStateSnapshot.fromJson(String raw) {
@@ -90,6 +96,9 @@ class OverlayStateSnapshot {
         isPathDraft: (decoded['isPathDraft'] as bool?) ?? false,
         replayActive: (decoded['replayActive'] as bool?) ?? false,
         language: (decoded['language'] as String?) ?? 'en',
+        syncActive: (decoded['syncActive'] as bool?) ?? false,
+        syncTicker: (decoded['syncTicker'] as String?) ?? '',
+        syncPeerConnected: (decoded['syncPeerConnected'] as bool?) ?? false,
         favorites: favs,
       );
     } catch (_) {
@@ -214,6 +223,7 @@ class OverlayScriptLoader {
     'assets/i18n/en.js',
     'assets/i18n/vi.js',
     'assets/core/anchor.js',
+    'assets/core/qr.js',
     'assets/ui/styles.js',
     'assets/ui/bars.js',
     'assets/ui/shapes/lines.js',

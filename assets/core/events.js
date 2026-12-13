@@ -1,4 +1,5 @@
 function mapTvControl(el, clientX) {
+  if (!el || typeof el.closest !== "function") return null;
   const menuContainerSel = '[data-name="menu-inner"], [role="menu"], [class*="drawer" i], [role="dialog"], [class*="menuWrap" i]';
   if (!el.closest(menuContainerSel)) {
     if (el.closest('[data-name="arrow"], [data-role="arrow"], [class*="arrow" i], [class*="Arrow"]')) return null;
@@ -22,9 +23,9 @@ function mapTvControl(el, clientX) {
 
   if (inLeftToolbar && typeof clientX === "number") {
     const r = btn.getBoundingClientRect();
-    if (r.width <= 18 || (r.width > 20 && clientX >= r.right - 12)) return null;
+    if (r.width <= 18 || (r.width > 20 && clientX >= r.right - 14)) return null;
     const ltRect = leftToolbar.getBoundingClientRect();
-    if (clientX >= ltRect.right - 10) return null;
+    if (clientX >= ltRect.right - 12) return null;
   }
 
   const namedEl = el.closest('[data-name]') || btn.querySelector('[data-name]');
@@ -46,13 +47,13 @@ function mapTvControl(el, clientX) {
     .toLowerCase()
     .replace(/[_-]+/g, " ");
 
-  if (attrs.includes("stay-in-drawing") || attrs.includes("stay in drawing")) return { action: "stay" };
+  if (attrs.includes("stay-in-drawing") || attrs.includes("stay in drawing") || attrs.includes("keep drawing") || attrs.includes("drawginmode")) return { action: "stay" };
   if (attrs.includes("strong-magnet") || attrs.includes("strong magnet")) return { action: "magnetStrong" };
   if (attrs.includes("weak-magnet") || attrs.includes("weak magnet")) return { action: "magnetWeak" };
   if (attrs.includes("magnet")) return { action: "magnet" };
   if (attrs.includes("lock-all") || attrs.includes("lock all drawing") || attrs.includes("lock drawings")) return { action: "lockAll" };
   if (attrs.includes("hide-all") || attrs.includes("hide all drawing")) return { action: "hideAll" };
-  if (attrs.includes("remove-all") || attrs.includes("remove drawings") || attrs.includes("remove all drawing")) return { action: "clearAll" };
+  if (attrs.includes("remove-all") || attrs.includes("remove drawings") || attrs.includes("remove all drawing") || attrs.includes("remove objects")) return { action: "clearAll" };
 
   if (attrs.includes("cursor") || attrs.includes("crosshair") || attrs.includes("dot")) return { tool: "cursor", passThrough: true };
   if (attrs.includes("eraser")) return { tool: "eraser" };
@@ -192,14 +193,14 @@ function refreshStatus() {
   const count = getShapes().length;
   const activeCol = state.nativeTvMode ? "#ff9800" : state.tool === "cursor" ? "#e0e3eb" : "#5b9cf6";
   pillText.innerHTML = `<span style="color:${activeCol}">${toolLabel}</span> <span class="tvd-pill-sub">(${count})</span>`;
-  pillText.title = `${state.ticker} · ${count} drawings`;
+  pillText.title = `${state.ticker} · ${count} ${tr("drawingsCountUnit")}`;
   modeSwitchBtn.textContent = state.nativeTvMode ? "TV" : "Overlay";
   modeSwitchBtn.style.background = state.nativeTvMode ? "rgba(255, 152, 0, 0.18)" : "rgba(41, 98, 255, 0.2)";
   modeSwitchBtn.style.color = state.nativeTvMode ? "#ff9800" : "#6897ff";
   pillMagBtn.classList.toggle("active", !!state.magnet);
   pillMagBtn.style.color = !state.magnet ? "#8a8f9b" : state.magnetMode === "strong" ? "#ff9800" : "#6897ff";
   pillMagBtn.style.background = !state.magnet ? "transparent" : state.magnetMode === "strong" ? "rgba(255, 152, 0, 0.18)" : "rgba(41, 98, 255, 0.2)";
-  pillMagBtn.title = !state.magnet ? "Magnet: Off" : state.magnetMode === "strong" ? "Magnet: Strong" : "Magnet: Weak";
+  pillMagBtn.title = !state.magnet ? tr("magnetOff") : state.magnetMode === "strong" ? tr("magnetStrong") : tr("magnetWeak");
   stayToggleBtn.textContent = tr("stayBadge");
   stayToggleBtn.title = tr("stayMode");
   stayToggleBtn.style.background = state.config.stayInDrawingMode ? "rgba(41, 98, 255, 0.2)" : "transparent";
@@ -210,7 +211,21 @@ function refreshStatus() {
     pillHideBtn.innerHTML = hidden ? EYE_OFF_SVG : EYE_OPEN_SVG;
     pillHideBtn.style.color = hidden ? "#f23645" : "#8a8f9b";
     pillHideBtn.style.background = hidden ? "rgba(242, 54, 69, 0.16)" : "transparent";
-    pillHideBtn.title = hidden ? "Show Drawings" : "Hide Drawings";
+    pillHideBtn.title = hidden ? tr("showDrawings") : tr("hideDrawings");
+  }
+  if (typeof pillQrBtn !== "undefined" && typeof syncState !== "undefined") {
+    const qrLive = !!(syncState.active && syncState.mode === "live");
+    pillQrBtn.classList.toggle("active", qrLive);
+    pillQrBtn.style.color = qrLive ? "#089981" : "#8a8f9b";
+    pillQrBtn.style.background = qrLive ? "rgba(8, 153, 129, 0.18)" : "transparent";
+    if (typeof pillSyncBackBtn !== "undefined") {
+      const awayFromSync = !!(qrLive && syncState.ticker && !(typeof sameTicker === "function" ? sameTicker(state.ticker, syncState.ticker) : state.ticker === syncState.ticker));
+      pillSyncBackBtn.style.display = awayFromSync ? "inline-flex" : "none";
+      if (awayFromSync) {
+        pillSyncBackBtn.textContent = `↩ ${syncState.ticker}`;
+        pillSyncBackBtn.title = `${tr("qrBackToChart")}: ${syncState.ticker}`;
+      }
+    }
   }
   if (window.__TV_DRAW_MOBILE__) statusPill.style.display = "none";
   emitMobileState();
@@ -231,26 +246,28 @@ function emitMobileState() {
       drawingsHidden: !!state.drawingsHidden,
       ticker: state.ticker,
       count: getShapes().length,
-      selectedId: sel ? String(sel.id) : null,
+      selectedId: sel ? sel.id : null,
       selectedLocked: !!(sel && sel.locked),
       isDrafting: Boolean(state.draft || state.pathDraft),
       isPathDraft: Boolean(state.pathDraft),
       replayActive: Boolean(state.replay && state.replay.active),
       language: state.config.language || "en",
       favorites: Array.isArray(state.config.favorites) ? state.config.favorites : [],
+      syncActive: typeof syncState !== "undefined" ? !!(syncState.active && syncState.mode === "live") : false,
+      syncTicker: typeof syncState !== "undefined" ? (syncState.ticker || "") : "",
+      syncPeerConnected: typeof syncState !== "undefined" ? !!syncState.peerConnected : false,
     }));
   } catch {}
 }
 
 function refreshPropBar() {
   const s = getSelectedShape();
+  emitMobileState();
   if (!s || !state.visible || state.drawingsHidden) {
     propBar.style.display = "none";
-    emitMobileState();
     return;
   }
   propBar.style.display = "flex";
-  emitMobileState();
   propColorSwatch.style.background = s.color || state.config.color;
   const hasFill = ["box", "circle", "ellipse", "triangle", "sector", "channel", "flatchannel", "disjointchannel", "regression", "fibo", "fibext", "fibchannel", "fibfan", "fibwedge", "gannbox", "pitchfork", "schiff", "modschiff", "inside", "xabcd", "cypher", "headshoulders", "threedrives", "long", "short", "text", "textnote", "pricenote", "note", "table", "callout", "comment", "pricelabel", "signpost"].includes(s.tool);
   propFillBtn.style.display = hasFill ? "inline-flex" : "none";
@@ -382,12 +399,28 @@ function isChartAreaTarget(target) {
   if (!target || isUiTarget(target)) return false;
   if (
     target.closest(
-      '[data-name="left-toolbar"], .layout__area--left, .layout__area--right, .layout__area--top, .layout__area--bottom, [data-name="menu-inner"], [role="menu"], [role="dialog"], [class*="floating-toolbar"], [class*="menuWrap"], [class*="popup"], [class*="toast"], [data-name="legend"]'
+      '[data-name="left-toolbar"], .layout__area--left, .layout__area--right, .layout__area--top, .layout__area--bottom, [data-name="menu-inner"], [role="menu"], [role="dialog"], [class*="floating-toolbar"], [class*="menuWrap"], [class*="popup"], [class*="toast"], [data-name="legend"], [class*="toggleButton" i], [data-name*="toggle" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i]'
     )
   ) {
     return false;
   }
   return true;
+}
+
+function isTvSidebarToggleAt(clientX, clientY) {
+  if (clientX > chartRect.left + 28) return false;
+  const els = document.elementsFromPoint(clientX, clientY);
+  for (const el of els) {
+    if (!el || el === overlay || el === axisOverlay || !el.closest || isUiTarget(el)) continue;
+    if (
+      el.closest(
+        '[class*="toggleButton" i], [data-name*="toggle-left" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i], [data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar" i]'
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 function isUiTarget(target) {
   if (target && target.closest && target.closest(".tvd-inline-ta")) return true;
@@ -731,7 +764,7 @@ window.addEventListener(
             startX: rawX,
             startY: rawY,
             preDragSnap: JSON.stringify(shapes),
-            origAll: movingShapes.map((sh) => ({ shape: sh, origScreenPts: sh.pts.map(toScreenPt) })),
+            origAll: movingShapes.map((sh) => ({ shape: sh, origScreenPts: toShapeScreenPts(sh) })),
           };
         }
         return;
@@ -924,7 +957,7 @@ window.addEventListener(
         const b = toScreenPt(s.pts[1] || s.pts[0]);
         const riskPx = Math.max(Math.abs(b.y - a.y), 1);
         const tpPx = s.tool === "long" ? Math.max(2, a.y - y) : Math.max(2, y - a.y);
-        s.rrRatio = Math.max(0.1, Number((tpPx / riskPx).toFixed(2)));
+        s.rrRatio = Math.max(0.01, tpPx / riskPx);
       } else if (state.drag.mode === "sl") {
         state.magnetSnap = mag.snapped ? { x, y } : null;
         const a = toScreenPt(s.pts[0]);
@@ -1101,6 +1134,9 @@ window.addEventListener(
         setChartCursor("grabbing");
       }
       return;
+    }
+    if (!state.nativeTvMode && state.tool !== "cursor") {
+      overlay.style.pointerEvents = isTvSidebarToggleAt(e.clientX, e.clientY) ? "none" : "auto";
     }
     if (!state.nativeTvMode && state.tool !== "cursor" && isInsideChart(e.clientX, e.clientY)) {
       if (state.tool === "signpost") {
@@ -1571,14 +1607,22 @@ function dismissTvPopupsAndAds() {
     if (TV_SAFE_DIALOGS.has(dn)) continue;
     const isPromoAttr = /gopro|go-pro|trial|promo|upgrade|paywall|paid-only|black-friday|cyber-monday|special-offer|upsell|toast-ad/.test(dn);
     const hasPromoLink = !!el.querySelector('a[href*="/pricing"], a[href*="/gopro"], a[href*="/black-friday"], a[href*="/cyber-monday"]');
+    const hasAdIframe = !!el.querySelector('iframe[src*="doubleclick"], iframe[src*="googlesyndication"], iframe[src*="adservice"], iframe[id*="google_ads"], iframe[title*="ad" i]');
+    const rawTxt = (el.textContent || "").trim();
+    const isToast = el.matches('[data-role="toast-container"] > *, [class*="toast" i]');
+    let isEmptyAdToast = false;
+    if (isToast && rawTxt.length <= 3 && el.querySelector('button, [role="button"], [class*="close" i]')) {
+      const r = el.getBoundingClientRect();
+      if (r.width >= 140 && r.height >= 50) isEmptyAdToast = true;
+    }
     let isPromoText = false;
-    if (!isPromoAttr && !hasPromoLink) {
-      const txt = (el.textContent || "").toLowerCase();
+    if (!isPromoAttr && !hasPromoLink && !hasAdIframe && !isEmptyAdToast) {
+      const txt = rawTxt.toLowerCase();
       if (txt.length > 0 && txt.length < 1500) {
         isPromoText = /desktop paid-only|paid-only access|30-day free trial|try free for 30 days|upgrade to a paid plan|more indicators per chart|unlock all features|black friday|cyber monday|get 30 days free|look first\s*\/\s*then leap|create a free account|join for free/.test(txt);
       }
     }
-    if (!isPromoAttr && !hasPromoLink && !isPromoText) continue;
+    if (!isPromoAttr && !hasPromoLink && !hasAdIframe && !isEmptyAdToast && !isPromoText) continue;
     hideTvAdElement(el);
   }
   try {
@@ -1634,6 +1678,10 @@ function applyTvAdBlocker() {
       '[class*="trial-banner" i]',
       'iframe[src*="doubleclick"]',
       'iframe[src*="googlesyndication"]',
+      '[data-role="toast-container"] > *:has(iframe[src*="doubleclick"])',
+      '[data-role="toast-container"] > *:has(iframe[src*="googlesyndication"])',
+      '[class*="toast" i]:has(iframe[src*="doubleclick"])',
+      '[class*="toast" i]:has(iframe[src*="googlesyndication"])',
     ].join(",") + "{display:none!important;}";
     (document.head || document.documentElement).appendChild(st);
   }
@@ -1668,6 +1716,17 @@ setInterval(() => {
   if (t !== state.ticker) {
     state.ticker = t;
     state.selectedId = null;
+    if (
+      typeof syncState !== "undefined" &&
+      syncState.active &&
+      syncState.ticker &&
+      typeof sameTicker === "function" &&
+      sameTicker(t, syncState.ticker) &&
+      t !== syncState.ticker &&
+      Array.isArray(state.db[syncState.ticker])
+    ) {
+      state.db[t] = state.db[syncState.ticker];
+    }
     refreshStatus();
     refreshPropBar();
   }
@@ -1803,6 +1862,13 @@ function frame() {
     ctx.restore();
   }
   frameTv = null;
+  const tvDialogOpen = Boolean(
+    document.querySelector(
+      '[data-name="symbol-search-items-dialog"], [data-dialog-name], [role="dialog"]:not(#tv-draw-modal-backdrop *), [data-name="indicators-dialog"]'
+    )
+  );
+  overlay.style.display = state.visible && !tvDialogOpen ? "block" : "none";
+  axisOverlay.style.display = state.visible && !tvDialogOpen && axisRect.width > 0 ? "block" : "none";
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -1856,7 +1922,7 @@ window.__TV_DRAW_PRO__ = {
     refreshStatus();
     refreshPropBar();
   },
-  toggleMode: () => {
+  toggleNativeMode: () => {
     state.nativeTvMode = !state.nativeTvMode;
     if (state.nativeTvMode) {
       selectTool("cursor");
@@ -1865,59 +1931,21 @@ window.__TV_DRAW_PRO__ = {
     }
     refreshStatus();
   },
-  deleteSelected: () => {
-    const selected = getSelectedShapes();
-    if (!selected.length) return;
-    pushHistory();
-    const delSet = new Set(selected.map((s) => s.id));
-    state.db[state.ticker] = getShapes().filter((x) => !delSet.has(x.id));
-    clearSelection();
-    saveDb();
+  cycleMagnet: () => {
+    if (!state.magnet) {
+      state.magnet = true;
+      state.magnetMode = "weak";
+    } else if (state.magnetMode !== "strong") {
+      state.magnetMode = "strong";
+    } else {
+      state.magnet = false;
+    }
     refreshStatus();
-    refreshPropBar();
   },
-  cloneSelected: () => {
-    propCloneBtn.click();
-  },
-  toggleSelectedLock: () => {
-    propLockBtn.click();
-  },
-  clearSelection: () => {
-    clearSelection();
-    refreshPropBar();
-  },
-  finishDraft: () => {
-    if (state.pathDraft) {
-      if (state.pathDraft.pts.length > 2) state.pathDraft.pts.pop();
-      state.pathDraft = null;
-      saveDb();
-      refreshStatus();
-      refreshPropBar();
-      if (!state.config.stayInDrawingMode) selectTool("cursor");
-      return true;
-    }
-    if (state.draft) {
-      state.draft = null;
-      saveDb();
-      refreshStatus();
-      refreshPropBar();
-      if (!state.config.stayInDrawingMode) selectTool("cursor");
-      return true;
-    }
-    return false;
-  },
-  cancelDraft: () => {
-    removeDraftShape();
-    if (state.pathDraft) {
-      const arr = getShapes();
-      const idx = arr.indexOf(state.pathDraft);
-      if (idx !== -1) arr.splice(idx, 1);
-      state.pathDraft = null;
-    }
-    saveDb();
+  toggleStayMode: () => {
+    state.config.stayInDrawingMode = !state.config.stayInDrawingMode;
+    saveConfig();
     refreshStatus();
-    refreshPropBar();
-    selectTool("cursor");
   },
   toggleReplay: () => {
     if (state.replay && state.replay.active) stopReplay();
@@ -1934,9 +1962,88 @@ window.__TV_DRAW_PRO__ = {
     if (typeof refreshFavBar === "function") refreshFavBar();
     emitMobileState();
   },
+  cloneSelected: () => {
+    const s = getSelectedShape();
+    if (!s) return;
+    pushHistory();
+    const copy = cloneShape(s);
+    copy.id = uid();
+    for (const pt of copy.pts) {
+      if (pt && typeof pt.price === "number") pt.price *= 1.002;
+    }
+    getShapes().push(copy);
+    setSingleSelection(copy.id);
+    saveDb();
+    refreshStatus();
+    refreshPropBar();
+  },
+  toggleSelectedLock: () => {
+    const s = getSelectedShape();
+    if (!s) return;
+    pushHistory();
+    s.locked = !s.locked;
+    saveDb();
+    refreshPropBar();
+  },
+  deleteSelected: () => {
+    const selShapes = getSelectedShapes();
+    if (!selShapes.length) return;
+    pushHistory();
+    const delSet = new Set(selShapes.map((x) => x.id));
+    state.db[state.ticker] = getShapes().filter((x) => !delSet.has(x.id));
+    clearSelection();
+    saveDb();
+    refreshStatus();
+    refreshPropBar();
+  },
+  clearSelection: () => {
+    clearSelection();
+    refreshPropBar();
+  },
+  finishDraft: () => {
+    if (state.pathDraft) {
+      state.pathDraft = null;
+    }
+    state.draft = null;
+    saveDb();
+    refreshStatus();
+    refreshPropBar();
+    selectTool("cursor");
+  },
+  cancelDraft: () => {
+    if (state.draft) {
+      const shapes = getShapes();
+      const idx = shapes.indexOf(state.draft.shape);
+      if (idx !== -1) shapes.splice(idx, 1);
+      state.draft = null;
+    }
+    if (state.pathDraft) {
+      const shapes = getShapes();
+      const idx = shapes.indexOf(state.pathDraft.shape);
+      if (idx !== -1) shapes.splice(idx, 1);
+      state.pathDraft = null;
+    }
+    saveDb();
+    refreshStatus();
+    refreshPropBar();
+    selectTool("cursor");
+  },
   openSettings: () => {
     openSettingsModal(getSelectedShape());
   },
+  openQrShare: () => {
+    if (typeof openQrShareModal === "function") openQrShareModal();
+  },
+  openQrModal: () => {
+    if (typeof openQrShareModal === "function") openQrShareModal();
+  },
+  createSyncShare: (mode) => (typeof createSyncShare === "function" ? createSyncShare(mode) : null),
+  joinSyncRoom: (idOrUrl) => (typeof joinSyncRoom === "function" ? joinSyncRoom(idOrUrl) : null),
+  stopSyncShare: () => {
+    if (typeof stopSyncShare === "function") stopSyncShare();
+  },
+  backToSyncChart: () => (typeof backToSyncChart === "function" ? backToSyncChart() : false),
+  getSyncState: () => (typeof syncState !== "undefined" ? { ...syncState } : null),
   exportDrawings: () => JSON.stringify(state.db),
   importDrawings: (raw) => {
     try {
@@ -2140,7 +2247,7 @@ window.__TV_DRAW_PRO__ = {
           if (!session.isDrawMode && !session.moved) {
             const now = Date.now();
             if (now - lastTap.time < 320 && Math.hypot(session.lastX - lastTap.x, session.lastY - lastTap.y) < 24) {
-              emitMouse(session.target || overlay, "dblclick", session.lastX, session.lastY);
+              emitMouse(window, "dblclick", session.lastX, session.lastY);
               lastTap.time = 0;
             } else {
               lastTap = { time: now, x: session.lastX, y: session.lastY };

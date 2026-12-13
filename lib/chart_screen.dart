@@ -25,12 +25,16 @@ class _ChartScreenState extends State<ChartScreen> {
   final OverlayScriptLoader _loader = OverlayScriptLoader();
   final List<String> _logs = [];
 
+  static const MethodChannel _deepLinkChannel =
+      MethodChannel('com.nolinelimit/deeplink');
+
   late final WebViewController _controller;
   OverlayStateSnapshot _overlayState = const OverlayStateSnapshot();
   bool _isLoading = true;
   bool _isInjected = false;
   bool _barCollapsed = false;
   bool _isDarkTheme = true;
+  String? _pendingSyncLink;
 
   TvPalette get _palette => _isDarkTheme ? TvPalette.dark : TvPalette.light;
 
@@ -82,6 +86,38 @@ class _ChartScreenState extends State<ChartScreen> {
       ..loadRequest(Uri.parse(_chartUrl));
     if (Platform.isAndroid) {
       _controller.setUserAgent(_chromeMobileUa);
+    }
+    _initDeepLinks();
+  }
+
+  Future<void> _initDeepLinks() async {
+    _deepLinkChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onLink' && call.arguments is String) {
+        _handleSyncDeepLink(call.arguments as String);
+      }
+    });
+    try {
+      final initial =
+          await _deepLinkChannel.invokeMethod<String>('getInitialLink');
+      if (initial != null && initial.isNotEmpty) {
+        _handleSyncDeepLink(initial);
+      }
+    } catch (_) {}
+  }
+
+  void _handleSyncDeepLink(String link) {
+    if (!link.contains('sync')) return;
+    if (_isInjected) {
+      _callOverlay(
+        'window.__TV_DRAW_PRO__.joinSyncRoom(${jsonEncode(link)});',
+      );
+      _showToast(
+        _overlayState.language == 'vi'
+            ? 'Đang đồng bộ từ phòng QR...'
+            : 'Joining QR sync room...',
+      );
+    } else {
+      _pendingSyncLink = link;
     }
   }
 
@@ -135,6 +171,11 @@ class _ChartScreenState extends State<ChartScreen> {
       await _controller.runJavaScript(script);
       await _syncWebTheme();
       if (mounted) setState(() => _isInjected = true);
+      if (_pendingSyncLink != null) {
+        final link = _pendingSyncLink!;
+        _pendingSyncLink = null;
+        _handleSyncDeepLink(link);
+      }
       _appendLog('Overlay injected');
     } catch (e) {
       _appendLog('Inject error: $e');
@@ -241,6 +282,10 @@ class _ChartScreenState extends State<ChartScreen> {
           Navigator.pop(ctx);
           _toggleTheme();
         },
+        onOpenQrSync: () {
+          Navigator.pop(ctx);
+          _callOverlay('window.__TV_DRAW_PRO__.openQrModal();');
+        },
         onReplay: () {
           Navigator.pop(ctx);
           _callOverlay('window.__TV_DRAW_PRO__.toggleReplay();');
@@ -280,6 +325,15 @@ class _ChartScreenState extends State<ChartScreen> {
     );
   }
 
+  bool _sameTicker(String a, String b) {
+    final sa = a.trim().toUpperCase();
+    final sb = b.trim().toUpperCase();
+    if (sa.isEmpty || sb.isEmpty) return false;
+    final shortA = sa.contains(':') ? sa.split(':').last : sa;
+    final shortB = sb.contains(':') ? sb.split(':').last : sb;
+    return sa == sb || shortA == shortB;
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = _palette;
@@ -308,6 +362,61 @@ class _ChartScreenState extends State<ChartScreen> {
                   minHeight: 2.5,
                   color: palette.accent,
                   backgroundColor: Colors.transparent,
+                ),
+              ),
+            if (_overlayState.syncActive &&
+                _overlayState.syncTicker.isNotEmpty &&
+                !_sameTicker(_overlayState.syncTicker, _overlayState.ticker))
+              Positioned(
+                top: 10,
+                right: 12,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => _callOverlay(
+                      'window.__TV_DRAW_PRO__.backToSyncChart();',
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E222D).withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: const Color(0xFF089981).withValues(alpha: 0.65),
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x40000000),
+                            blurRadius: 10,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.keyboard_return_rounded,
+                            size: 14,
+                            color: Color(0xFF26C281),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _overlayState.syncTicker,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF26C281),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             if (!isLandscape) ...[
@@ -389,7 +498,14 @@ class _ChartScreenState extends State<ChartScreen> {
                   left: 10,
                   right: 10,
                   bottom: 10,
-                  child: _PortraitBottomDock(
+                  child: GestureDetector(
+                    onVerticalDragEnd: (details) {
+                      if ((details.primaryVelocity ?? 0) > 220) {
+                        HapticFeedback.lightImpact();
+                        setState(() => _barCollapsed = true);
+                      }
+                    },
+                    child: _PortraitBottomDock(
                     palette: palette,
                     state: _overlayState,
                     activeTool: activeTool,
@@ -421,6 +537,7 @@ class _ChartScreenState extends State<ChartScreen> {
                       setState(() => _barCollapsed = true);
                     },
                   ),
+                ),
                 ),
             ] else ...[
               // Landscape: Floating Context Pill at bottom center
@@ -588,9 +705,8 @@ class _PortraitBottomDock extends StatelessWidget {
           SizedBox(
             height: 52,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   _ModePillButton(
                     palette: palette,
@@ -598,6 +714,7 @@ class _PortraitBottomDock extends StatelessWidget {
                     isVi: isVi,
                     onTap: onToggleNativeMode,
                   ),
+                  const SizedBox(width: 6),
                   if (!state.nativeTvMode) ...[
                     _ToolTriggerButton(
                       palette: palette,
@@ -605,6 +722,7 @@ class _PortraitBottomDock extends StatelessWidget {
                       isActive: isDrawing,
                       onTap: onOpenToolPicker,
                     ),
+                    const Spacer(),
                     if (isDrawing)
                       _DockIconButton(
                         palette: palette,
@@ -664,8 +782,8 @@ class _PortraitBottomDock extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                     onTap: onCollapse,
                     child: SizedBox(
-                      width: 32,
-                      height: 38,
+                      width: 30,
+                      height: 36,
                       child: Icon(
                         Icons.keyboard_arrow_down_rounded,
                         size: 20,
@@ -879,10 +997,10 @@ class _ModePillButton extends StatelessWidget {
           height: 36,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: nativeTvMode ? palette.surfaceElevated : palette.accentTint,
+            color: palette.surfaceElevated,
             borderRadius: BorderRadius.circular(11),
             border: Border.all(
-              color: nativeTvMode ? palette.border : palette.accent,
+              color: palette.borderSubtle,
               width: 1,
             ),
           ),
@@ -891,19 +1009,19 @@ class _ModePillButton extends StatelessWidget {
             children: [
               TvIcon(
                 nativeTvMode ? 'cursor' : 'logo',
-                size: 18,
+                size: 17,
                 color:
                     nativeTvMode ? palette.textSecondary : palette.accentLight,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Text(
                 nativeTvMode ? 'TV' : (isVi ? 'Vẽ' : 'Draw'),
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: nativeTvMode
                       ? palette.textSecondary
-                      : palette.accentLight,
+                      : palette.textPrimary,
                 ),
               ),
             ],
@@ -1081,7 +1199,7 @@ class _FavoritesStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 44,
+      height: 38,
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(color: palette.borderSubtle, width: 1),
@@ -1089,16 +1207,16 @@ class _FavoritesStrip extends StatelessWidget {
       ),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         itemCount: favorites.length + 1,
-        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        separatorBuilder: (_, __) => const SizedBox(width: 5),
         itemBuilder: (_, idx) {
           if (idx == favorites.length) {
             return InkWell(
               borderRadius: BorderRadius.circular(9),
               onTap: onOpenPicker,
               child: Container(
-                width: 34,
+                width: 30,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: palette.surfaceElevated,
@@ -1107,7 +1225,7 @@ class _FavoritesStrip extends StatelessWidget {
                 ),
                 child: Icon(
                   Icons.add_rounded,
-                  size: 18,
+                  size: 17,
                   color: palette.textSecondary,
                 ),
               ),
@@ -1115,49 +1233,55 @@ class _FavoritesStrip extends StatelessWidget {
           }
           final tool = findTool(favorites[idx]);
           final selected = tool.id == activeToolId;
-          return Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(9),
-              onTap: () => onSelectTool(tool.id),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color:
-                      selected ? palette.accentTint : palette.surfaceElevated,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: selected ? palette.accent : Colors.transparent,
-                    width: 1,
+          return Tooltip(
+            message: tool.label,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(9),
+                onTap: () => onSelectTool(tool.id),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: selected ? 9 : 7,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TvIcon(
-                      tool.id,
-                      size: 18,
-                      color:
-                          selected ? palette.accentLight : palette.textPrimary,
-                      hollowFillColor: selected
-                          ? palette.accentHollow
-                          : palette.surfaceElevated,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? palette.accentTint
+                        : palette.surfaceElevated,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: selected ? palette.accent : Colors.transparent,
+                      width: 1,
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      tool.label,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TvIcon(
+                        tool.id,
+                        size: 17,
                         color: selected
                             ? palette.accentLight
                             : palette.textPrimary,
+                        hollowFillColor: selected
+                            ? palette.accentHollow
+                            : palette.surfaceElevated,
                       ),
-                    ),
-                  ],
+                      if (selected) ...[
+                        const SizedBox(width: 5),
+                        Text(
+                          tool.label,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: palette.accentLight,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1792,6 +1916,7 @@ class _MoreActionsSheet extends StatelessWidget {
     required this.state,
     required this.isVi,
     required this.onToggleTheme,
+    required this.onOpenQrSync,
     required this.onReplay,
     required this.onToggleHide,
     required this.onToggleLock,
@@ -1805,6 +1930,7 @@ class _MoreActionsSheet extends StatelessWidget {
   final OverlayStateSnapshot state;
   final bool isVi;
   final VoidCallback onToggleTheme;
+  final VoidCallback onOpenQrSync;
   final VoidCallback onReplay;
   final VoidCallback onToggleHide;
   final VoidCallback onToggleLock;
@@ -1964,6 +2090,15 @@ class _MoreActionsSheet extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
+                    _SheetActionRow(
+                      palette: p,
+                      icon: Icons.qr_code_2_rounded,
+                      label: isVi
+                          ? 'Đồng bộ QR (2 chiều / Nhận phòng)'
+                          : 'QR Sync (Live / Join Room)',
+                      onTap: onOpenQrSync,
+                    ),
+                    Divider(height: 1, color: p.borderSubtle),
                     _SheetActionRow(
                       palette: p,
                       icon: Icons.copy_all_rounded,

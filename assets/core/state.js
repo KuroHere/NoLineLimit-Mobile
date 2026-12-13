@@ -1091,6 +1091,11 @@
         window.tvDrawBridge(raw);
       } catch {}
     }
+    if (typeof scheduleSyncPush === "function") {
+      try {
+        scheduleSyncPush();
+      } catch {}
+    }
   }
 
   function scheduleSaveDb(delayMs = 120) {

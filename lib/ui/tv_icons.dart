@@ -69,13 +69,13 @@ class TvPalette {
     isDark: false,
     bgBase: Color(0xFFF8F9FD),
     surface: Color(0xFFFFFFFF),
-    surfaceGlass: Color(0xCCFFFFFF),
-    surfaceElevated: Color(0xFFF0F3FA),
-    border: Color(0x1F131722),
-    borderSubtle: Color(0x14131722),
+    surfaceGlass: Color(0xE8FFFFFF),
+    surfaceElevated: Color(0xFFF1F4FA),
+    border: Color(0x1A131722),
+    borderSubtle: Color(0x12131722),
     accent: Color(0xFF2962FF),
     accentLight: Color(0xFF2962FF),
-    accentTint: Color(0x1F2962FF),
+    accentTint: Color(0x1A2962FF),
     accentHollow: Color(0xFFE3ECFF),
     textPrimary: Color(0xFF131722),
     textSecondary: Color(0xFF5D6475),
@@ -83,7 +83,7 @@ class TvPalette {
     danger: Color(0xFFF23645),
     amber: Color(0xFFD99000),
     amberTint: Color(0x24F5B731),
-    shadow: Color(0x24000000),
+    shadow: Color(0x1A000000),
   );
 }
 
